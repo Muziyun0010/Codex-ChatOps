@@ -574,25 +574,25 @@ test("a Codex satellite renders its transcript and cancels superseded loads", as
 });
 
 test("a dispatch fills in the thread name on the original bubble and updates its satellite", async () => {
-  const start = { ...userMessage("start", "聊控台项目 · 新开会话"), sender: "codex",
+  const start = { ...userMessage("start", "赛博监工项目 · 新开会话"), sender: "codex",
     codex: { job_id: "job-A", thread_id: "thread-A", done: false, task_summary: "修复消息布局。" } };
-  const old = { ...userMessage("old", "聊控台项目 · 续聊会话"), sender: "codex",
+  const old = { ...userMessage("old", "赛博监工项目 · 续聊会话"), sender: "codex",
     codex: { job_id: "job-B", thread_id: "thread-B", done: false } };
   const panel = await openPanel("A", { initialHistory: { A: [start, old] } });
   const paragraph = panel.messageBubble("start").querySelector("p");
   const [first, legacy] = panel.get("thread-satellites").children;
   const satellite = first.firstElementChild;
-  assert.equal(paragraph.textContent, "聊控台项目 · 新开会话");
+  assert.equal(paragraph.textContent, "赛博监工项目 · 新开会话");
   assert.equal(satellite.textContent, "修复消息布局。");
   assert.equal(legacy.firstElementChild.textContent, "Codex · thread-B");
   satellite.click();
   assert.equal(panel.get("child-thread-title").textContent, "修复消息布局。");
-  panel.history.get("A")[0] = { ...start, text: "聊控台项目 · 新开会话 · 检查消息布局",
+  panel.history.get("A")[0] = { ...start, text: "赛博监工项目 · 新开会话 · 检查消息布局",
     codex: { ...start.codex, thread_name: "检查消息布局" } };
   await panel.notify("tool-result", { content: [], structuredContent: {} });
   assert.deepEqual(panel.rowIds(), ["start", "old"]);
   assert.equal(panel.messageBubble("start").querySelector("p"), paragraph);
-  assert.equal(paragraph.textContent, "聊控台项目 · 新开会话 · 检查消息布局");
+  assert.equal(paragraph.textContent, "赛博监工项目 · 新开会话 · 检查消息布局");
   assert.equal(satellite.textContent, "检查消息布局");
   assert.equal(panel.get("child-thread-title").textContent, "检查消息布局");
   assert.equal(panel.get("child-thread").open, true);
@@ -823,7 +823,7 @@ test("failed and disconnected receipts open details for their own job on demand"
 });
 
 test("diff cards stay outside message actions and open a scrollable file reader on demand", async () => {
-  const start = (id, job) => ({ ...userMessage(id, "聊控台项目 · 新开会话 · " + job), sender: "codex",
+  const start = (id, job) => ({ ...userMessage(id, "赛博监工项目 · 新开会话 · " + job), sender: "codex",
     codex: { job_id: job, done: false } });
   const rows = { A: [start("one", "first"), start("two", "second")], B: [userMessage("B-msg", "B")] };
   const item = (path, kind = "modify") => ({ path, previous_path: "", kind, added: kind === "delete" ? 0 : 1, removed: kind === "add" ? 0 : 1 });
@@ -895,7 +895,7 @@ test("diff cards stay outside message actions and open a scrollable file reader 
   delete messages.dataset.selecting;
   assert.ok(panel.messageBubble("one").dispatch("contextmenu").defaultPrevented);
   panel.get("reply-message").click();
-  assert.equal(panel.get("quote-snippet").textContent, "聊控台项目 · 新开会话 · first");
+  assert.equal(panel.get("quote-snippet").textContent, "赛博监工项目 · 新开会话 · first");
   assert.ok(!panel.get("diff-dialog").open);
   otherTaskFile.click();
   await tick();

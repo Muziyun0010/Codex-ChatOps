@@ -2080,7 +2080,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
 
     @mcp.tool(meta=APP_ONLY)
     def chat_delete_conversation(conversation_id: str) -> ToolResult:
-        """永久删除反重力会话及其 Codex 聊控台聊天记录。"""
+        """永久删除反重力会话及其赛博监工聊天记录。"""
         nonlocal catalog_until
         conv = normalize_conv_id(conversation_id)
         if not conv:
@@ -2372,7 +2372,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
 
     @mcp.resource(
         APP_URI,
-        name="Codex ChatOps",
+        name="赛博监工",
         mime_type="text/html;profile=mcp-app",
         meta={"ui": {"prefersBorder": False, "csp": {"resourceDomains": ["https://www.gstatic.com"]}}},
     )
@@ -2634,13 +2634,13 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         return ToolResult(content="反重力输入菜单。", structured_content=result)
 
     @mcp.tool(
-        title="Codex ChatOps",
+        title="赛博监工",
         meta={
             "ui": {"resourceUri": APP_URI},
             "com.google.antigravity/ui": {
                 "entrypoints": [
-                    {"type": "aux_pane", "title": "Codex ChatOps"},
-                    {"type": "global", "title": "Codex ChatOps"},
+                    {"type": "aux_pane", "title": "赛博监工"},
+                    {"type": "global", "title": "赛博监工"},
                 ]
             },
         },
@@ -2653,7 +2653,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         reaction: StickerReaction | None = None,
         close_thread_id: str = "",
     ) -> ToolResult:
-        """打开 Codex 聊控台或向当前 conversation_id 发送气泡。
+        """打开赛博监工或向当前 conversation_id 发送气泡。
 
         bubbles 按顺序显示，可带 sticker_id 和 delay_ms（毫秒）。用 user_message 原样同步或确认本轮原话。
         引用时写 `> 您：原话`，空一行后写正文。reaction 用 message_id 或本轮原话定位。
@@ -2898,7 +2898,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
     @mcp.tool(meta=APP_ONLY, annotations=ToolAnnotations(readOnlyHint=True))
     def chat_search_conversations(query: str, conversation_id: str = "", archived: bool = False,
                                   offset: int = 0, limit: int = 40) -> ToolResult:
-        """检索当前会话列表的标题和完整的 Codex 聊控台消息历史。"""
+        """检索当前会话列表的标题和完整的赛博监工消息历史。"""
         if len(query) > 160 or not 1 <= limit <= 100 or not 0 <= offset < sys.maxsize - limit:
             raise ToolError("搜索词最多 160 字，单页须为 1–100 条，分页位置不能为负数。")
         terms = [re.compile(re.escape(term), re.IGNORECASE) for term in query.split()]

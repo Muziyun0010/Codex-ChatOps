@@ -227,8 +227,8 @@ async def verify(data_dir):
             assert not chat["inputSchema"].get("required")
             assert chat["_meta"]["ui"] == {"resourceUri": APP_URI}
             assert chat["_meta"]["com.google.antigravity/ui"]["entrypoints"] == [
-                {"type": "aux_pane", "title": "Codex ChatOps"},
-                {"type": "global", "title": "Codex ChatOps"},
+                {"type": "aux_pane", "title": "赛博监工"},
+                {"type": "global", "title": "赛博监工"},
             ]
             for name in APP_TOOLS:
                 assert tools[name]["_meta"]["ui"]["visibility"] == ["app"], name

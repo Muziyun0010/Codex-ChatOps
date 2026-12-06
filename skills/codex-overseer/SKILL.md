@@ -34,10 +34,10 @@ description: >-
 
 ## 招式一·续：按项目新开桌面会话、桌面续聊和后台派单
 
-在 Codex 聊控台里用 `chatops_codex` 派单，传当前 `conversation_id` 和本轮的 `message`。
+在赛博监工里用 `chatops_codex` 派单，传当前 `conversation_id` 和本轮的 `message`。
 
 - 新开 Codex 会话时传项目的绝对路径 `cwd`。**搭档要求同时开多个子任务时，本轮就为每项新开独立线程并派出，同一项目也照常并行。** 把已知依赖和共享产物约束随派活单交给 Codex 自行协调。遇到具体的改动或产物冲突时说清影响范围，照常派发其余任务。
-- 续聊时，把同一 Codex 聊控台里回执上的完整 Codex 线程 ID 传给 `resume_thread`。省略 `cwd` 会沿用原工作目录。也可以只传 `conversation_id` 调用 `chatops_chat`，从对应派单的 `codex.thread_id` 取值。如果原轮次还在运行，可以在那轮任务气泡上给反馈，等它结束后再开启下一轮。
+- 续聊时，把同一赛博监工里回执上的完整 Codex 线程 ID 传给 `resume_thread`。省略 `cwd` 会沿用原工作目录。也可以只传 `conversation_id` 调用 `chatops_chat`，从对应派单的 `codex.thread_id` 取值。如果原轮次还在运行，可以在那轮任务气泡上给反馈，等它结束后再开启下一轮。
 - 每次派发新一轮都省略 `job_id`，服务会生成新编号。只有重试同一次派单才复用编号。返回 `dispatched: false` 表示拿到的是原派单，续聊时用原线程 ID 重新发起一轮。
 
 续聊示例
@@ -77,7 +77,7 @@ python "~/.gemini/config/plugins/codex-chatops/skills/codex-overseer/scripts/par
 
 ### C. 在终端启动事件驱动的后台任务
 
-`spawn --cwd <项目目录> --message-file <派活单>` 在同一条 Codex app-server 连接上启动任务并接收事件。可用 `--resume <线程 ID>` 续聊，`--meta-file <路径>` 保存线程和进程信息。标准输出的 `EVENT:` 行包含线程、轮次、事件种类及适用的退出码。终端模式按非交互方式执行，需要用户审批或回答的任务从 Codex 聊控台发起。
+`spawn --cwd <项目目录> --message-file <派活单>` 在同一条 Codex app-server 连接上启动任务并接收事件。可用 `--resume <线程 ID>` 续聊，`--meta-file <路径>` 保存线程和进程信息。标准输出的 `EVENT:` 行包含线程、轮次、事件种类及适用的退出码。终端模式按非交互方式执行，需要用户审批或回答的任务从赛博监工发起。
 
 ### 按任务选模型和推理深度
 

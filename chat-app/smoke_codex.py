@@ -197,7 +197,7 @@ async def verify(directory, sound):
           patch.object(server, "find_codex_exe", return_value=Path(sys.executable)),
           patch.object(server, "read_desktop_projects", return_value=[
               {"name": "外层项目", "roots": [{"path": str(directory.parent)}]},
-              {"name": "聊控台验收项目", "roots": [{"path": str(directory)}]},
+              {"name": "赛博监工验收项目", "roots": [{"path": str(directory)}]},
           ])):
         async with Client(server.create_server(directory, host_config=directory / "config.json")) as mcp:
             async def call(name, **args):
@@ -223,10 +223,10 @@ async def verify(directory, sound):
             assert sound.call_count == 2  # One approval and one question, even with the panel closed.
             unnamed = await call("chat_load_state", conversation_id="chat-A")
             in_chat = unnamed["messages"]
-            assert len(opening) == 1 and opening[0]["text"] == "聊控台验收项目 · 新开会话"
+            assert len(opening) == 1 and opening[0]["text"] == "赛博监工验收项目 · 新开会话"
             start = in_chat[0]
             assert len(in_chat) == 3 and start["id"] == opening[0]["id"]
-            assert start["text"] == "聊控台验收项目 · 新开会话"
+            assert start["text"] == "赛博监工验收项目 · 新开会话"
             assert start["codex"]["thread_id"] == "thread-A" and not start["codex"]["thread_name"]
             assert unnamed["satellite_threads"] == [["thread-A", "exercise"]]
             assert start["codex"]["task_summary"] == "exercise" and "_codex_prompt_preview" not in start
@@ -263,7 +263,7 @@ async def verify(directory, sound):
             assert named["satellite_threads"] == [["thread-A", "派单验收"]]
             renamed = named["messages"][0]
             assert renamed["id"] == start["id"] and renamed["codex"]["thread_name"] == "派单验收"
-            assert renamed["text"] == "聊控台验收项目 · 新开会话 · 派单验收"
+            assert renamed["text"] == "赛博监工验收项目 · 新开会话 · 派单验收"
             assert "exercise" not in json.dumps(named["messages"])
             notices = []
             path = server.thread_path(directory, "chat-A")
@@ -398,7 +398,7 @@ async def verify(directory, sound):
             assert any(event.get("text") == "Follow-up received." for event in events)
             history = server.read_history(server.thread_path(directory, "chat-A"))
             resumed_start = server.codex_start_message(history, resumed["job_id"])
-            assert resumed_start["text"] == "聊控台验收项目 · 续聊会话 · 复核派单验收"
+            assert resumed_start["text"] == "赛博监工验收项目 · 续聊会话 · 复核派单验收"
             assert resumed_start["codex"]["thread_name"] == "复核派单验收"
             state = (await restarted.call_tool("chat_load_state", {"conversation_id": "chat-A"})).structured_content
             assert state["satellite_threads"] == [["thread-A", "复核派单验收"]]
