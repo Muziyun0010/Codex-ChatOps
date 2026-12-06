@@ -1,0 +1,7 @@
+{
+  "display_name": "Codex ChatOps 跨会话发送与任务回执",
+  "description": "向选中的反重力会话投递消息、处理撤回，并将 Codex 的任务回执送回派单会话。",
+  "command": "python",
+  "args": ["-B", "../../chat-app/server.py", "--send-queued"],
+  "restart_policy": "on-failure"
+}

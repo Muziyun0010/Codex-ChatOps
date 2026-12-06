@@ -1,0 +1,12 @@
+node_modules/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.env
+.env.*
+!.env.example
+.codex/
+
+/chat-app/__audit_in_memory_only__/
+/chat-app/dist/chat-app-*.tmp

@@ -1,0 +1,12 @@
+{
+  "name": "codex-chatops",
+  "displayName": "Codex ChatOps (Codex 聊控台)",
+  "logo": "assets/logo.webp",
+  "version": "0.1.0",
+  "description": "Cyber-partner sidebar chat & Codex architectural overseer for Antigravity: requirement translation, upstream source verification, architecture review guardrails, diff inspection, and asynchronous Codex task orchestration with automated host wakeup.",
+  "suggestedPrompts": [
+    "Hand this task over to Codex and report back here once it finishes",
+    "Audit what Codex changed recently in this project for duplicated logic or workarounds",
+    "Help clarify the architecture boundaries and draft a tight dispatch spec for Codex"
+  ]
+}

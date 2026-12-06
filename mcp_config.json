@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "chat": {
+      "command": "python",
+      "args": [
+        "${PLUGIN_ROOT}/chat-app/server.py",
+        "--data-dir=${PLUGIN_DATA}"
+      ]
+    }
+  }
+}

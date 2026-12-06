@@ -1,0 +1,25 @@
+{
+  "chatops-chat-conversation": {
+    "PreToolUse": [
+      {
+        "matcher": "^(call_mcp_tool|mcp_codex-chatops_chat_chatops_(chat|codex|review))$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python hooks/chat_conversation.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "context-compact-guard": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "python hooks/context_guard.py",
+        "timeout": 5
+      }
+    ]
+  }
+}
