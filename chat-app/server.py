@@ -67,6 +67,9 @@ WINDOWS_DEVICE_NAME = re.compile(r"con|prn|aux|nul|com[0-9]|lpt[0-9]", re.IGNORE
 MAX_COMPOSER_LOGO_BYTES = 32 * 1024
 ATTACHMENT_CHUNK_BYTES = 480 * 1024  # Multiple of three for joining base64 chunks in the app.
 ATTACHMENT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,79}\.(?:jpg|png|gif|webp)$")
+ATTACHMENT_MAX_AGE_SECONDS = 7 * 24 * 3600
+ATTACHMENT_MAX_TOTAL_BYTES = 50 * 1024 * 1024
+ATTACHMENT_ORPHAN_GRACE_SECONDS = 600
 MAX_AVATAR_BYTES = 320 * 1024
 MAX_BACKGROUND_BYTES = 380 * 1024
 MAX_BACKGROUND_EDGE = 1600
@@ -577,11 +580,86 @@ def purge_missing_conversation(path, lookup=None):
             remove_conversation_files(path)
 
 
+def prune_attachments(
+    data_dir: Path,
+    *,
+    now: float | None = None,
+    max_age_seconds: int = ATTACHMENT_MAX_AGE_SECONDS,
+    max_total_bytes: int = ATTACHMENT_MAX_TOTAL_BYTES,
+    orphan_grace_seconds: int = ATTACHMENT_ORPHAN_GRACE_SECONDS,
+) -> int:
+    """Delete orphan, expired, or over-quota attachment files under caller's history lock."""
+    attachments_dir = data_dir.resolve() / "attachments"
+    if not attachments_dir.is_dir():
+        return 0
+    items: list[tuple[Path, float, int]] = []
+    for entry in attachments_dir.iterdir():
+        if not ATTACHMENT_ID_RE.fullmatch(entry.name) or not entry.is_file():
+            continue
+        with suppress(OSError):
+            stat = entry.stat()
+            items.append((entry, stat.st_mtime, stat.st_size))
+    if not items:
+        return 0
+
+    referenced: set[str] = set()
+    threads_dir = data_dir / "threads"
+    if threads_dir.is_dir():
+        for thread_file in threads_dir.glob("*.json"):
+            history = None
+            with suppress(OSError, ValueError):
+                history = read_history(thread_file)
+            if not isinstance(history, list):
+                continue
+            for message in history:
+                if not isinstance(message, dict):
+                    continue
+                for attachment in message.get("attachments") or ():
+                    if isinstance(attachment, dict) and isinstance(attachment.get("id"), str):
+                        referenced.add(attachment["id"])
+
+    current = time.time() if now is None else now
+    removed = 0
+    kept: list[tuple[Path, float, int]] = []
+
+    def try_unlink(path: Path) -> bool:
+        nonlocal removed
+        try:
+            path.unlink(missing_ok=True)
+            removed += 1
+            return True
+        except OSError:
+            return False
+
+    # Pass 1 & 2: drop aged-out files and unreferenced orphans past the grace window.
+    for path, mtime, size in items:
+        age = current - mtime
+        is_orphan = path.name not in referenced and age >= orphan_grace_seconds
+        is_expired = age >= max_age_seconds
+        if (is_orphan or is_expired) and try_unlink(path):
+            continue
+        kept.append((path, mtime, size))
+
+    # Pass 3: enforce total byte cap oldest-first without evicting active-turn grace files.
+    total_bytes = sum(size for _, _, size in kept)
+    if total_bytes > max_total_bytes:
+        kept.sort(key=lambda item: item[1])
+        for path, mtime, size in kept:
+            if total_bytes <= max_total_bytes:
+                break
+            if (current - mtime) < orphan_grace_seconds:
+                continue
+            if try_unlink(path):
+                total_bytes -= size
+    return removed
+
+
 def remove_conversation_files(path):
     """Remove the confirmed deleted chat under the caller's history lock."""
     if path.is_file():
         CodexDiffs(path.parent.parent).clear(path.stem)
         path.unlink(missing_ok=True)
+        prune_attachments(path.parent.parent)
 
 
 def host_archive_file(conv):
@@ -2005,9 +2083,13 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
     @asynccontextmanager
     async def lifespan(_server):
         lease = data_dir / ".codex-owners" / owner
+        def startup_housekeeping():
+            recover_codex_receipts(data_dir)
+            with exclusive_file(data_dir / ".history.lock"):
+                prune_attachments(data_dir)
         try:
             with exclusive_file(lease):
-                await asyncio.to_thread(recover_codex_receipts, data_dir)
+                await asyncio.to_thread(startup_housekeeping)
                 yield {}
         finally:
             process = voice.process
@@ -3101,6 +3183,8 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                         created.append(path)
                 if conv_id and len(history) != prior_length:
                     write_history(hpath, history)
+                if created:
+                    prune_attachments(data_dir)
             except Exception:
                 for path in created:
                     with suppress(OSError):
@@ -3451,6 +3535,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
             if conv_id:
                 diffs.clear(conv_id)
                 write_history(thread_path(data_dir, conv_id), [])
+            prune_attachments(data_dir)
             cleared_at = datetime.now(UTC).isoformat(timespec="microseconds")
         return ToolResult(
             content="聊天记录已清空。",

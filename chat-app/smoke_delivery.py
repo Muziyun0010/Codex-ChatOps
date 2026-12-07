@@ -761,12 +761,21 @@ def manage(action, source):
                     items[created]["state"] = {"runState": run_state}
                     await assert_working(True)
                 items[created]["state"]["runState"] = "RUN_STATE_IDLE"
-                tasks.append({"conversationId": created, "task": {}})
+                tasks[:] = [{"conversationId": created, "task": {"isDaemon": True}}]
+                await assert_working(False)
+                tasks[:] = [{"conversationId": created, "isDaemon": True}]
+                await assert_working(False)
+                tasks[:] = [
+                    {"conversationId": created, "task": {"isDaemon": True}},
+                    {"conversationId": created, "task": {"isDaemon": False}},
+                ]
+                await assert_working(True)
+                tasks[:] = [{"conversationId": created, "task": {}}]
                 for _ in range(3):
                     await assert_working(True)
                 tasks[:] = [{"conversationId": other, "task": {}}]
                 await assert_working(False)
-                print("PASS conditional MCP polls follow running, cancelling, and idle-with-background-task states by conversation")
+                print("PASS conditional MCP polls follow running, cancelling, daemon-ignored, and idle-with-background-task states by conversation")
                 assert other_thread.read_bytes() == other_history
                 state = await call("chat_load_state", conversation_id=other, diff_after=0)
                 assert [(t["id"], t["count"]) for t in state["threads"]] == [(other, 1)]

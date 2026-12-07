@@ -91,15 +91,31 @@ def get_conversation(conversation_id, *, timeout=4):
     return item
 
 
+def _is_daemon_task(entry):
+    if not isinstance(entry, dict):
+        return False
+    if entry.get("isDaemon") is True:
+        return True
+    inner = entry.get("task")
+    return isinstance(inner, dict) and inner.get("isDaemon") is True
+
+
 def conversation_working(conversation_id):
     item = get_conversation(conversation_id, timeout=1)
     if item is None:
         return False
     if item.get("state", {}).get("runState") in ("RUN_STATE_RUNNING", "RUN_STATE_CANCELLING"):
         return True
-    # The host can go idle while a background command is still running.
-    tasks = host_call("ListBackgroundTasks", {}, timeout=1).get("tasks", [])
-    return any(task.get("conversationId") == conversation_id for task in tasks)
+    # The host can go idle while a non-daemon background task is still running.
+    # Daemon tasks (dev servers, standing crons) intentionally outlive turns.
+    try:
+        tasks = host_call("ListBackgroundTasks", {}, timeout=1).get("tasks", [])
+    except (OSError, ValueError):
+        return False
+    return any(
+        isinstance(task, dict) and task.get("conversationId") == conversation_id and not _is_daemon_task(task)
+        for task in tasks
+    )
 
 
 def manage(action, source):
