@@ -34,7 +34,12 @@ const conversationSearchStatus = document.getElementById("conversation-search-st
 const recentConversations = document.getElementById("recent-conversations");
 const currentConversationButton = document.getElementById("current-conversation");
 const newConversationButton = document.getElementById("new-conversation");
+const activeConversationsTab = document.getElementById("active-conversations-tab");
+const conversationsCloseButton = document.getElementById("conversations-close");
 const archivedConversationsButton = document.getElementById("archived-conversations");
+const listPartnerAvatar = document.getElementById("list-partner-avatar");
+const listPartnerName = document.getElementById("list-partner-name");
+let favoritesReturnToList = false;
 const favoritesButton = document.getElementById("favorites-btn");
 const favoritesPanel = document.getElementById("favorites-panel");
 const favoritesCount = document.getElementById("favorites-count");
@@ -150,7 +155,10 @@ const sheetEditTags = document.getElementById("sheet-edit-tags");
 const sheetEditSave = document.getElementById("sheet-edit-save");
 const sheetEditDelete = document.getElementById("sheet-edit-delete");
 const sheetEditCancel = document.getElementById("sheet-edit-cancel");
+const sheetTabsWrap = document.getElementById("sheet-tabs-wrap");
 const sheetTabs = document.getElementById("sheet-tabs");
+const sheetTabsPrev = document.getElementById("sheet-tabs-prev");
+const sheetTabsNext = document.getElementById("sheet-tabs-next");
 const sheetClose = document.getElementById("sheet-close");
 const sheetCaption = document.getElementById("sheet-caption");
 const sheetCollection = document.getElementById("sheet-collection");
@@ -685,7 +693,7 @@ function updateControls() {
   for (const action of recentConversations.querySelectorAll(".conversation-secondary-action")) {
     action.disabled = conversationsButton.disabled || Boolean(archivingConversation) || Boolean(deletingConversation);
   }
-  currentConversationButton.hidden = connected && !hostAcceptsMessages();
+  currentConversationButton.hidden = !otherConversation || (connected && !hostAcceptsMessages());
   avatarButton.disabled = editProfileButton.disabled = settingsButton.disabled = !canUseTools;
   if (codexView && codexView.conversation !== viewedThreadId()) {
     codexView.controller.abort();
@@ -1120,29 +1128,64 @@ function conversationCard(item) {
   card.title = item.id;
   if (item.message_id) card.dataset.messageId = item.message_id;
   else if (item.id === viewedThreadId()) card.setAttribute("aria-current", "true");
+  const avatarWrap = document.createElement("span");
+  avatarWrap.className = "conv-avatar";
+  avatarWrap.setAttribute("aria-hidden", "true");
+  const avatarImg = document.createElement("img");
+  avatarImg.src = savedProfileAvatar || defaultAvatar;
+  avatarImg.alt = "";
+  avatarWrap.append(avatarImg);
+  const body = document.createElement("span");
+  body.className = "conv-body";
+  const top = document.createElement("span");
+  top.className = "conv-top";
   const preview = document.createElement("span");
   preview.className = "conversation-preview";
   preview.textContent = item.preview;
-  card.append(preview);
+  const time = document.createElement("time");
+  time.className = "conv-time";
+  time.dateTime = item.message_id ? item.message_ts : item.updated_at;
+  time.textContent = time.dateTime ? formatMessageTime(time.dateTime) : "";
+  top.append(preview, time);
+  body.append(top);
   if (item.message_id) {
     const excerpt = document.createElement("span");
     excerpt.className = "conversation-excerpt";
     excerpt.textContent = item.excerpt;
-    card.append(excerpt);
+    body.append(excerpt);
   }
   const meta = document.createElement("span");
   meta.className = "conversation-meta";
-  const time = document.createElement("time");
-  time.dateTime = item.message_id ? item.message_ts : item.updated_at;
-  time.textContent = time.dateTime ? formatMessageTime(time.dateTime) : "";
-  meta.append(time);
-  if (!item.message_id && item.count) meta.append(t("conversations.metaCount", { count: item.count }));
-  card.append(meta);
+  if (!item.message_id) {
+    if (item.latest_message && item.latest_message !== item.preview) {
+      meta.textContent = item.latest_message;
+    } else if (item.count) {
+      meta.append(t("conversations.metaCount", { count: item.count }).replace(/^\s*·\s*/, ""));
+    }
+  }
+  const unread = !item.message_id && item.id !== viewedThreadId() ? Math.max(0, Number(item.unread) || 0) : 0;
+  if (meta.textContent || unread > 0) {
+    const bottom = document.createElement("span");
+    bottom.className = "conv-bottom";
+    bottom.append(meta);
+    if (unread > 0) {
+      const badge = document.createElement("span");
+      badge.className = "conv-unread";
+      badge.textContent = unread > 99 ? "99+" : String(unread);
+      bottom.append(badge);
+    }
+    body.append(bottom);
+  }
+  card.append(avatarWrap, body);
   return card;
 }
 
 function showingArchivedConversations() {
   return archivedConversationsButton.getAttribute("aria-pressed") === "true";
+}
+
+function syncConversationTabs() {
+  activeConversationsTab?.setAttribute("aria-pressed", String(!showingArchivedConversations()));
 }
 
 const CONVERSATION_ICONS = {
@@ -1164,6 +1207,7 @@ function renderThreads() {
   if (conversationSearch.value.trim()) return;
   recentConversations.replaceChildren();
   const archived = showingArchivedConversations();
+  let rowIndex = 0;
   for (const item of threads) {
     if (Boolean(item.archived) !== archived) continue;
     const actionLabel = archived ? t("conversations.unarchiveLabel") : t("conversations.archiveLabel");
@@ -1177,10 +1221,32 @@ function renderThreads() {
     remove.setAttribute("aria-label", t("conversations.deleteAria", { preview: item.preview }));
     const row = document.createElement("div");
     row.className = "conversation-row";
+    if (rowIndex < 6) row.style.setProperty("--row-i", String(rowIndex));
+    rowIndex++;
     row.append(conversationCard(item), archive, remove);
     recentConversations.append(row);
   }
-  if (archived && !recentConversations.children.length) recentConversations.textContent = t("conversations.emptyArchived");
+  const totalUnread = threads.reduce((sum, item) => (
+    !item.archived && item.id !== viewedThreadId() ? sum + Math.max(0, Number(item.unread) || 0) : sum
+  ), 0);
+  if (conversationsButton) {
+    if (totalUnread > 0) conversationsButton.dataset.unread = totalUnread > 99 ? "99+" : String(totalUnread);
+    else delete conversationsButton.dataset.unread;
+  }
+  const count = recentConversations.children.length;
+  if (archived && !count) {
+    const emptyBox = document.createElement("div");
+    emptyBox.className = "list-empty";
+    const icon = document.createElement("span");
+    icon.className = "list-empty-icon";
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="5" x="2" y="3" rx="1"/><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8"/><path d="M10 12h4"/></svg>';
+    const label = document.createElement("span");
+    label.className = "list-empty-label";
+    label.textContent = t("conversations.emptyArchived");
+    emptyBox.append(icon, label);
+    recentConversations.append(emptyBox);
+  }
 }
 
 function cancelConversationSearch() {
@@ -1262,8 +1328,14 @@ function forgetConversation(id) {
   return inView;
 }
 
+function syncListViewState() {
+  if (!conversationPanel.hidden || !favoritesPanel.hidden) document.body.dataset.listView = "true";
+  else delete document.body.dataset.listView;
+}
+
 function setHeaderPanelOpen(panel, button, open) {
   panel.hidden = !open;
+  syncListViewState();
   button.setAttribute("aria-expanded", String(open));
   if (open) {
     const trigger = button.getBoundingClientRect?.();
@@ -1762,10 +1834,16 @@ function applyProfile(profile) {
   document.title = t("brand.docTitle", { name });
   headerAvatar.src = avatar;
   headerAvatar.alt = name;
+  if (listPartnerAvatar) {
+    listPartnerAvatar.src = avatar;
+    listPartnerAvatar.alt = name;
+  }
+  if (listPartnerName) listPartnerName.textContent = name;
   avatarButton.setAttribute("aria-label", t("header.avatarAria", { name }));
   voiceButton.setAttribute("aria-label", t("header.voiceAria", { name }));
   updateControls();
   for (const image of document.querySelectorAll(".mini-avatar img")) image.src = avatar;
+  for (const image of document.querySelectorAll(".conv-avatar img")) image.src = avatar;
   for (const mini of document.querySelectorAll(".mini-avatar")) mini.title = avatarButton.title;
   if (nameChanged) {
     favoriteProfileFilter.textContent = name;
@@ -2485,6 +2563,26 @@ function setManageMode(enabled) {
   updateSheetCaption(null);
 }
 
+function updateSheetTabsOverflow() {
+  if (!sheetTabsWrap || !sheetTabs || stickerSheet.hidden) return;
+  const max = sheetTabs.scrollWidth - sheetTabs.clientWidth;
+  if (!Number.isFinite(max) || max <= 2) {
+    delete sheetTabsWrap.dataset.overflowStart;
+    delete sheetTabsWrap.dataset.overflowEnd;
+    if (sheetTabsPrev) sheetTabsPrev.hidden = true;
+    if (sheetTabsNext) sheetTabsNext.hidden = true;
+    return;
+  }
+  const start = sheetTabs.scrollLeft > 2;
+  const end = sheetTabs.scrollLeft < max - 2;
+  if (start) sheetTabsWrap.dataset.overflowStart = "true";
+  else delete sheetTabsWrap.dataset.overflowStart;
+  if (end) sheetTabsWrap.dataset.overflowEnd = "true";
+  else delete sheetTabsWrap.dataset.overflowEnd;
+  if (sheetTabsPrev) sheetTabsPrev.hidden = !start;
+  if (sheetTabsNext) sheetTabsNext.hidden = !end;
+}
+
 function renderStickerSheet() {
   const collections = new Set(Array.from(catalog.values(), sticker => sticker.collection));
   sheetImportCollections.replaceChildren(...Array.from(collections, name => {
@@ -2497,7 +2595,7 @@ function renderStickerSheet() {
   names.push(...collections);
   if (!names.includes(activeCollection)) activeCollection = ALL_STICKERS;
   sheetTabs.replaceChildren();
-  for (const name of names) {
+  names.forEach((name, index) => {
     const tab = document.createElement("button");
     tab.type = "button";
     tab.role = "tab";
@@ -2509,10 +2607,14 @@ function renderStickerSheet() {
       activeCollection = name;
       closeStickerEditor();
       renderStickerSheet();
+      requestAnimationFrame?.(() => sheetTabs.children[index]?.scrollIntoView?.({
+        behavior: "smooth", inline: "nearest", block: "nearest",
+      }));
     });
     sheetTabs.append(tab);
-  }
+  });
   renderStickerGrid();
+  requestAnimationFrame?.(updateSheetTabsOverflow);
 }
 
 function renderStickerGrid() {
@@ -3364,14 +3466,22 @@ async function exportMarkdown(items, heading, parent, report) {
   report(await writeClipboard(content, parent) ? t("export.copiedFallback") : t("export.failedFallback"));
 }
 
-function closeFavoritesPanel(restoreFocus = false) {
+function closeFavoritesPanel(restoreFocus = false, { returnToList = false } = {}) {
+  const shouldReturn = returnToList && favoritesReturnToList;
+  favoritesReturnToList = false;
   setHeaderPanelOpen(favoritesPanel, favoritesButton, false);
   favoriteLocation = undefined;
-  if (restoreFocus) favoritesButton.focus?.();
+  if (shouldReturn) {
+    setConversationPanelOpen(true);
+    if (restoreFocus) favoritesButton.focus?.();
+    return;
+  }
+  if (restoreFocus) (conversationPanel.hidden ? conversationsButton : favoritesButton).focus?.();
 }
 
 function openFavoritesPanel() {
   closeMenu();
+  favoritesReturnToList = !conversationPanel.hidden;
   if (!conversationPanel.hidden) setConversationPanelOpen(false);
   setHeaderPanelOpen(favoritesPanel, favoritesButton, true);
   setFavoriteStatus(favoritesBusy && !favoritesLoaded ? t("favorites.loading") : "");
@@ -5766,7 +5876,18 @@ sheetTabs.addEventListener("wheel", (event) => {
   if (!delta) return;
   event.preventDefault();
   sheetTabs.scrollLeft += delta;
+  updateSheetTabsOverflow();
 }, { passive: false });
+sheetTabs.addEventListener("scroll", updateSheetTabsOverflow, { passive: true });
+sheetTabsPrev?.addEventListener("click", () => {
+  sheetTabs.scrollBy?.({ left: -120, behavior: "smooth" });
+});
+sheetTabsNext?.addEventListener("click", () => {
+  sheetTabs.scrollBy?.({ left: 120, behavior: "smooth" });
+});
+if (typeof ResizeObserver === "function") {
+  new ResizeObserver(updateSheetTabsOverflow).observe(sheetTabs);
+}
 drawer.addEventListener("click", (event) => {
   const delId = event.target.closest?.(".sticker-del-badge")?.dataset.deleteSticker;
   if (delId) {
@@ -5861,7 +5982,7 @@ favoritesButton.addEventListener("click", () => {
   if (favoritesPanel.hidden) openFavoritesPanel();
   else closeFavoritesPanel();
 });
-document.getElementById("favorites-close").addEventListener("click", () => closeFavoritesPanel(true));
+document.getElementById("favorites-close").addEventListener("click", () => closeFavoritesPanel(true, { returnToList: true }));
 favoritesSearch.addEventListener("input", renderFavorites);
 favoritesFilters.addEventListener("click", event => {
   const filter = event.target.closest("button")?.dataset.favoriteFilter;
@@ -6020,6 +6141,10 @@ document.addEventListener("keydown", event => {
   if (!favoritesPanel.hidden) {
     event.preventDefault();
     closeFavoritesPanel(true);
+  } else if (!conversationPanel.hidden) {
+    event.preventDefault();
+    setConversationPanelOpen(false);
+    conversationsButton.focus?.();
   } else if (messages.dataset.selecting) {
     event.preventDefault();
     exitSelection();
@@ -6106,8 +6231,19 @@ try { profileLenses = attachProfileParallax(profileDialog, profileFields, profil
 window.addEventListener("resize", () => closeMenu());
 window.visualViewport?.addEventListener("resize", () => closeMenu());
 currentConversationButton.addEventListener("click", () => selectConversation(""));
+conversationsCloseButton?.addEventListener("click", () => {
+  setConversationPanelOpen(false);
+  conversationsButton.focus?.();
+});
+activeConversationsTab?.addEventListener("click", () => {
+  if (!showingArchivedConversations()) return;
+  archivedConversationsButton.setAttribute("aria-pressed", "false");
+  syncConversationTabs();
+  updateConversationSearch();
+});
 archivedConversationsButton.addEventListener("click", () => {
   archivedConversationsButton.setAttribute("aria-pressed", String(!showingArchivedConversations()));
+  syncConversationTabs();
   updateConversationSearch();
 });
 newConversationButton.addEventListener("click", async () => {
@@ -6122,6 +6258,7 @@ newConversationButton.addEventListener("click", async () => {
     const id = parseConversationId(structuredContent?.conversation_id);
     if (!id) throw new Error(t("conversations.noNewId"));
     archivedConversationsButton.setAttribute("aria-pressed", "false");
+    syncConversationTabs();
     if (source === viewedThreadId()) await selectConversation(id);
   } catch (error) {
     showConversationError(error.message || t("conversations.newFailed"));
@@ -6134,6 +6271,11 @@ recentConversations.addEventListener("click", async (event) => {
   const button = event.target.closest("button");
   if (button?.dataset.conversationId) {
     const { conversationId, messageId } = button.dataset;
+    const clicked = threads.find(entry => entry.id === conversationId);
+    if (clicked?.unread) {
+      clicked.unread = 0;
+      renderThreads();
+    }
     if (messageId) void openConversationMessage(conversationId, messageId);
     else void selectConversation(conversationId);
     return;

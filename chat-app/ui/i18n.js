@@ -19,7 +19,9 @@ const MESSAGES = {
     "menu.clear": "清空记录",
 
     "conversations.aria": "最近会话",
-    "conversations.new": "＋ 新会话",
+    "conversations.tabActive": "会话",
+    "conversations.close": "返回聊天",
+    "conversations.new": "新建会话",
     "conversations.current": "回到当前对话",
     "conversations.archivedTab": "已归档",
     "conversations.searchAria": "搜索会话或消息",
@@ -331,6 +333,7 @@ const MESSAGES = {
     "diff.editedCount": "已编辑 {count} 个文件",
 
     "settings.title": "插件设置",
+    "settings.voiceLabel": "搭档语音播报",
     "settings.language": "界面语言",
     "settings.langAuto": "跟随系统",
     "settings.langZh": "简体中文",
@@ -523,7 +526,9 @@ const MESSAGES = {
     "menu.clear": "Clear Chat",
 
     "conversations.aria": "Recent conversations",
-    "conversations.new": "+ New",
+    "conversations.tabActive": "Chats",
+    "conversations.close": "Back to chat",
+    "conversations.new": "New chat",
     "conversations.current": "Back to current",
     "conversations.archivedTab": "Archived",
     "conversations.searchAria": "Search conversations or messages",
@@ -835,6 +840,7 @@ const MESSAGES = {
     "diff.editedCount": "{count} file(s) changed",
 
     "settings.title": "Settings",
+    "settings.voiceLabel": "Partner voice playback",
     "settings.language": "Language",
     "settings.langAuto": "Auto",
     "settings.langZh": "简体中文",

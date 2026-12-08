@@ -51,11 +51,17 @@ void main() {
 
   float antialias = min(0.9, 0.54 * max(u_view.x, u_view.y));
   float rim = 1.0 - smoothstep(0.91 - antialias, 0.91 + antialias, abs(d + 0.91));
+  float softRim = exp(-abs(d) * 0.42) * 0.22;
   float focus = u_box.w;
-  vec3 rimBase = mix(vec3(0.40, 0.57, 0.78), vec3(0.12, 0.20, 0.34), u_state.y);
-  float rimBaseAlpha = mix(0.13, 0.10, u_state.y);
+  float insideMask = 1.0 - smoothstep(-0.8, 0.8, d);
+  vec3 rimBase = mix(vec3(0.62, 0.78, 0.94), vec3(0.24, 0.36, 0.52), u_state.y);
+  float rimBaseAlpha = mix(0.20, 0.14, u_state.y);
   if (u_state.z == 0.0 && u_state.w == 0.0 && focus == 0.0 && u_prism.w == 0.0) {
-    gl_FragColor = vec4(rimBase, 1.0) * (rim * rimBaseAlpha);
+    float idleSheen = insideMask * mix(0.055, 0.09, u_state.y);
+    vec3 mistTint = mix(vec3(0.76, 0.88, 1.0), vec3(0.84, 0.90, 0.98), u_state.y);
+    float baseRim = (rim * 0.65 + softRim * 0.45) * rimBaseAlpha;
+    vec4 idleColor = vec4(mistTint * idleSheen, idleSheen);
+    gl_FragColor = vec4(rimBase * baseRim, baseRim) + (1.0 - baseRim) * idleColor;
     return;
   }
 
@@ -161,7 +167,34 @@ void main() {
     glow = sheen + (1.0 - glintAlpha) * (mirror + (1.0 - mirrorAlpha) * glow);
     glow *= 0.24 / max(0.24, glow.a);
   }
-  gl_FragColor = vec4(rimColor * rimAlpha, rimAlpha) + (1.0 - rimAlpha) * glow;
+  vec2 u = p / max(u_box.xy, vec2(1.0));
+  float edgeDist = clamp(1.0 - max(length(u) * 0.80, max(abs(u.x), abs(u.y)) * 0.94), 0.0, 1.0);
+  vec2 wp = p * 0.025;
+  float plumeA = sin(wp.x * 1.15 - phase * 0.55 + cos(wp.y * 1.35 + phase * 0.42));
+  float plumeB = cos(wp.y * 1.45 + phase * 0.48 - sin(wp.x * 0.95 - phase * 0.35));
+  float plumeC = sin((wp.x + wp.y) * 0.85 + bend * 0.65 - fold * 0.55);
+  float plume = (0.14 * plumeA + 0.11 * plumeB + 0.07 * plumeC) * (1.0 - focus * 0.72);
+  float washFront = pow(focus, 0.78) * 2.02 - 0.14;
+  float inkFront = pow(focus, 0.92) * 2.04 - 0.24;
+  float washFill = insideMask
+    * (1.0 - smoothstep(washFront - 0.48, washFront + 0.26, edgeDist + plume))
+    * smoothstep(0.0, 0.10, focus);
+  float coreFill = insideMask
+    * (1.0 - smoothstep(inkFront - 0.42, inkFront + 0.22, edgeDist + plume * 1.15))
+    * smoothstep(0.02, 0.16, focus);
+  float bleedHalo = max(0.0, washFill - coreFill);
+  float idleSheen = insideMask * mix(0.055, 0.09, u_state.y) * (1.0 - clamp(washFill * 0.85, 0.0, 1.0));
+  vec3 mistTint = mix(vec3(0.76, 0.88, 1.0), vec3(0.84, 0.90, 0.98), u_state.y);
+  vec3 washGround = mix(vec3(0.045, 0.082, 0.148), vec3(0.86, 0.92, 0.99), u_state.y);
+  vec3 deepGround = mix(vec3(0.016, 0.022, 0.040), vec3(0.988, 0.996, 1.0), u_state.y);
+  float washAlpha = bleedHalo * mix(0.62, 0.48, u_state.y);
+  float coreAlpha = coreFill * mix(0.95, 0.94, u_state.y);
+  vec4 inkLayer = vec4(
+    deepGround * coreAlpha + washGround * washAlpha + mistTint * idleSheen,
+    min(1.0, coreAlpha + washAlpha + idleSheen)
+  );
+  vec4 interior = glow + (1.0 - glow.a) * inkLayer;
+  gl_FragColor = vec4(rimColor * rimAlpha, rimAlpha) + (1.0 - rimAlpha) * interior;
 }
 `;
 
@@ -400,7 +433,8 @@ export function attachComposerFluid(card, { panelCovered, onPanelReveal }) {
         const steps = Math.ceil(dt * 120);
         for (let i = 0; i < steps; i++) advance(dt / steps, targetX, targetY, pointerEnergy);
         const blend = motion.matches ? 1 : 1 - Math.exp(-8 * dt);
-        focus += (focusTarget - focus) * blend;
+        const focusBlend = motion.matches ? 1 : 1 - Math.exp(-2.8 * dt);
+        focus += (focusTarget - focus) * focusBlend;
         if (Math.abs(focusTarget - focus) < 0.002) focus = focusTarget;
         hover += (pointerEnergy - hover) * blend;
         if (Math.abs(pointerEnergy - hover) < 0.002) hover = pointerEnergy;

@@ -703,11 +703,56 @@ def file_version(path: Path):
     return st.st_mtime_ns, st.st_size, st.st_ino
 
 
+def read_state_path(data_dir: Path) -> Path:
+    return data_dir / "read_state.json"
+
+
+def load_read_state(data_dir: Path) -> dict[str, str]:
+    try:
+        data = read_json(read_state_path(data_dir))
+        return {k: v for k, v in data.items() if isinstance(k, str) and isinstance(v, str)} if isinstance(data, dict) else {}
+    except (FileNotFoundError, OSError, ValueError):
+        return {}
+
+
+def save_read_state(data_dir: Path, state: dict[str, str]) -> None:
+    atomic_write(read_state_path(data_dir), json.dumps(state, ensure_ascii=False).encode("utf-8"))
+
+
+def mark_thread_read(data_dir: Path, conv_id: str, last_id: str) -> None:
+    if not conv_id or not last_id:
+        return
+    state = load_read_state(data_dir)
+    if state.get(conv_id) == last_id:
+        return
+    state[conv_id] = last_id
+    save_read_state(data_dir, state)
+
+
+def drop_thread_read(data_dir: Path, conv_id: str) -> None:
+    if not conv_id:
+        return
+    state = load_read_state(data_dir)
+    if state.pop(conv_id, None) is not None:
+        save_read_state(data_dir, state)
+
+
+def count_unread(rows_meta: tuple[tuple[str, str], ...], read_id: str) -> int:
+    if not read_id or not rows_meta:
+        return 0
+    if read_id == "__UNREAD_ALL__":
+        return sum(1 for _, sender in rows_meta if sender == "assistant")
+    for idx in range(len(rows_meta) - 1, -1, -1):
+        if rows_meta[idx][0] == read_id:
+            return sum(1 for _, sender in rows_meta[idx + 1:] if sender == "assistant")
+    return 0
+
+
 @lru_cache(maxsize=512)
 def thread_summary(path, version):
     history = read_history(path)
     if not isinstance(history, list) or not history:
-        return 0, "", ""
+        return 0, "", "", ()
     preview = ""
     for row in reversed(history):
         preview = row.get("text", "").strip()
@@ -717,7 +762,8 @@ def thread_summary(path, version):
             preview = "[表情包]"
         if preview:
             break
-    return len(history), history[-1]["ts"], preview[:36]
+    rows_meta = tuple((row.get("id", ""), row.get("sender", "")) for row in history if isinstance(row, dict))
+    return len(history), history[-1]["ts"], preview[:36], rows_meta
 
 
 def scan_threads(data_dir: Path, native=None, *, project_id: str = "") -> list[dict]:
@@ -725,6 +771,7 @@ def scan_threads(data_dir: Path, native=None, *, project_id: str = "") -> list[d
         project_id = ""  # The cached catalog can still come from a sidecar without project metadata.
     host_rows = {cid: {**item, "count": 0} for cid, item in (native or {}).items()
                  if not project_id or item.get("project_id") == project_id}
+    read_state = load_read_state(data_dir)
     local_rows = []
     for path in (data_dir / "threads").glob("*.json"):
         if not CONV_ID_RE.fullmatch(path.stem):
@@ -737,19 +784,28 @@ def scan_threads(data_dir: Path, native=None, *, project_id: str = "") -> list[d
                 status = local_conversation_status(path.stem)
                 if status == "unavailable" or (native is not None and status != "archived"):
                     continue
-            count, updated, preview = thread_summary(path, file_version(path))
+            count, updated, preview, rows_meta = thread_summary(path, file_version(path))
             if not count:
                 continue
+            unread = count_unread(rows_meta, read_state.get(path.stem, ""))
             if host_row is not None:
                 host_row["count"] = count
+                if preview:
+                    host_row["latest_message"] = preview
+                if unread > 0:
+                    host_row["unread"] = unread
                 continue
-            local_rows.append({
+            item = {
                 "id": path.stem,
                 "preview": preview,
+                "latest_message": preview,
                 "updated_at": updated,
                 "count": count,
                 "archived": status == "archived",
-            })
+            }
+            if unread > 0:
+                item["unread"] = unread
+            local_rows.append(item)
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             continue
     local_rows.sort(key=lambda thread: thread["updated_at"], reverse=True)
@@ -2171,6 +2227,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
             manage_conversation(data_dir, "delete", conv)
             with exclusive_file(history_lock_path):
                 remove_conversation_files(thread_path(data_dir, conv))
+                drop_thread_read(data_dir, conv)
                 input_versions.pop(conv, None)
         except (KeyError, ValueError, OSError, sqlite3.Error) as exc:
             raise ToolError(str(exc)) from exc
@@ -2785,6 +2842,12 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                     reacted = react_to_message(history, target, reaction["sticker_id"], actor="assistant", stickers=stickers)
                 batch_id = uuid4().hex
                 new_messages = []
+                if bubbles:
+                    read_state = load_read_state(data_dir)
+                    if conv_id not in read_state:
+                        last_existing_id = history[-1].get("id", "") if history else ""
+                        read_state[conv_id] = last_existing_id or "__UNREAD_ALL__"
+                        save_read_state(data_dir, read_state)
                 replying_to = next((r.get("_native_turn") for r in reversed(history)
                                     if r["id"] in user_message_ids and r.get("_native_turn")), None)
                 if not user_message_ids and synced and synced[1] is not None:
@@ -2880,6 +2943,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         with exclusive_file(history_lock_path):
             if status == "deleted":
                 remove_conversation_files(path)
+                drop_thread_read(data_dir, conv_id)
                 input_versions.pop(conv_id, None)
             elif conv_id and status != "unavailable":
                 snapshot = poll_history(path, file_version(path))
@@ -2896,6 +2960,8 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                     synced = sync_host(path, snapshot.rows, stickers or {}, snapshot=snapshot) if native_db.is_file() else None
                     snapshot = poll_history(path, file_version(path))
                     history = snapshot.rows
+                    if history and not (state_after and state_after.startswith(snapshot.revision + "|")):
+                        mark_thread_read(data_dir, conv_id, history[-1].get("id", ""))
                     if synced:
                         trajectory["host_trajectory_id"] = synced[0]
                         if synced[2] is not None:
