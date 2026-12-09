@@ -17,6 +17,10 @@ A global Antigravity plugin (current release: **`v0.1.0`**) that pairs a cyber-p
 | :---: | :---: |
 | <img src="./assets/preview-codex-approvals.webp" alt="Inline Codex approval prompts, edited file diff pill, and assistant wrap-up" width="360" /> | <img src="./assets/preview-codex-subthread.webp" alt="Codex sub-thread live progress and delivery summary" width="360" /> |
 
+| Dark Theme Chat |
+| :---: |
+| <img src="./assets/preview-dark-chat.webp" alt="Codex ChatOps conversation with a dark dot-matrix background and blue chat bubbles" width="360" /> |
+
 ## Prerequisites & Setup
 
 - **Python 3.11+ (Required)**: Ensure `python` is available on `PATH`, then install the server dependencies:

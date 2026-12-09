@@ -17,6 +17,10 @@
 | :---: | :---: |
 | <img src="./assets/preview-codex-approvals.webp" alt="Codex 沙箱审批气泡、已编辑文件摘要条与搭档验收回复" width="360" /> | <img src="./assets/preview-codex-subthread.webp" alt="Codex 子会话实时进展与功能交付清单" width="360" /> |
 
+| 深色主题聊天 |
+| :---: |
+| <img src="./assets/preview-dark-chat.webp" alt="小狼的深色聊天界面，点阵背景与蓝色气泡" width="360" /> |
+
 ## 环境依赖与安装配置
 
 - **Python 运行环境（必选）**：Python 3.11+（需保证终端与插件宿主可直接调用 `python`），安装基础依赖：
