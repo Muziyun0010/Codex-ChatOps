@@ -1,8 +1,10 @@
 """Deliver native Codex events and user decisions on the connection that owns the turn."""
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import sys
 import sqlite3
+from time import monotonic
 from threading import Condition, Lock, Thread
 from uuid import uuid4
 
@@ -27,6 +29,7 @@ def play_request_sound():
 
 
 def finished_turn(client, thread_id, turn_id, dispatched_at):
+    """Read an already finished native turn; never start or resume execution."""
     thread = client.request("thread/read", {"threadId": thread_id, "includeTurns": True})["thread"]
     if thread["id"] != thread_id:
         return []
@@ -69,6 +72,8 @@ class CodexTask:
         self.turn_id = ""
         self.last_diff = ""
         self.client = None
+        self.stopping = False
+        self.worker = None
         self.control_lock = Lock()
         self.control_receipts = {}
         self.feedback = None
@@ -100,9 +105,6 @@ class CodexTask:
         with self.changed:
             if event.get("turnId") and method != "thread/name/updated":
                 self.turn_id = event["turnId"]
-                self.client = client
-            if method in {"turn/completed", "thread/closed"}:
-                self.client = None
             if method == "turn/started" or event.get("threadName"):
                 self.report(self, "thread", event.get("threadName", ""))
             if "details" in event:
@@ -144,6 +146,12 @@ class CodexTask:
                 self.report(self, "thread", thread["name"])
 
     def run(self, exe, cwd, message, model, reasoning, resume_thread, additional_context, sandbox, approval_policy):
+        def opened(client):
+            with self.changed:
+                self.client = client
+                if self.stopping:
+                    raise RuntimeError("MCP 服务正在关闭。")
+
         def started(thread, _pid):
             self.thread_id = thread["id"]
             if self.cwd is None and thread.get("cwd"):
@@ -156,16 +164,25 @@ class CodexTask:
 
         notice = "Codex 的任务连接意外结束。"
         try:
+            with self.changed:
+                if self.stopping:
+                    raise RuntimeError("MCP 服务正在关闭。")
             status = run_turn(exe, cwd=cwd, message=message, model=model, thread_id=resume_thread,
                               reasoning=reasoning, started=started, receive=self.receive, diffs=True,
                               additional_context=additional_context, sandbox=sandbox, approval_policy=approval_policy,
-                              client_review=bool(self.reviewer))
+                              client_review=bool(self.reviewer), opened=opened)
             notice = {"completed": "Codex 已完成本轮任务。", "interrupted": "Codex 本轮已中断。",
                       "failed": "Codex 本轮执行失败。"}.get(status, "Codex 已结束本轮。")
         except (OSError, RuntimeError, ValueError, KeyError) as exc:
-            notice = f"Codex 连接未能确认本轮结果。{str(exc)[:300]}"
             with self.changed:
-                self.publish({"method": "connection/error", "reason": notice})
+                terminal = self.result_events.get("turn/completed")
+                if terminal:
+                    notice = {"completed": "Codex 已完成本轮任务。", "interrupted": "Codex 本轮已中断。",
+                              "failed": "Codex 本轮执行失败。"}.get(terminal["status"], notice)
+                else:
+                    notice = ("MCP 服务关闭，未能确认 Codex 本轮结果。" if self.stopping
+                              else f"Codex 连接未能确认本轮结果。{str(exc)[:300]}")
+                    self.publish({"method": "connection/error", "reason": notice})
         finally:
             self.last_diff = ""
             try:
@@ -178,6 +195,14 @@ class CodexTask:
                     self.done = True
                     self.changed.notify_all()
 
+    def stop(self):
+        with self.changed:
+            self.stopping = True
+            client = self.client
+            self.changed.notify_all()
+        if client:
+            client.close()
+
     def control(self, operation_id, action, text, additional_context):
         with self.control_lock:
             if operation_id in self.control_receipts:
@@ -186,8 +211,8 @@ class CodexTask:
                 return
             with self.changed:
                 client, thread, turn = self.client, self.thread_id, self.turn_id
-            if client is None or not turn:
-                raise ValueError("这轮任务当前不能接收操作。")
+                if client is None or not turn or self.stopping or self.done or "turn/completed" in self.result_events:
+                    raise ValueError("这轮任务当前不能接收操作。")
             if action == "feedback-pause":
                 client.request("turn/interrupt", {"threadId": thread, "turnId": turn})
             else:
@@ -199,7 +224,7 @@ class CodexTask:
     def wait(self, after):
         with self.changed:
             # Timeout only renews the MCP transport lease. It never queries Codex.
-            self.changed.wait_for(lambda: self.sequence > after or self.done, timeout=18)
+            self.changed.wait_for(lambda: self.sequence > after or self.done or self.stopping, timeout=18)
             return {"job_id": self.job_id, "thread_id": self.thread_id, "turn_id": self.turn_id,
                     "cursor": self.sequence, "done": self.done,
                     "missed": bool(self.events and after + 1 < self.events[0]["sequence"]),
@@ -208,6 +233,8 @@ class CodexTask:
 
     def answer(self, thread_id, turn_id, request_id, action, answers, *, model_review=False):
         with self.changed:
+            if self.stopping or self.done or "turn/completed" in self.result_events:
+                raise ValueError("这轮任务已经关闭，不能再提交审批。")
             entry = self.pending.get(request_id)
             if not entry or entry[0]["threadId"] != thread_id or entry[0]["turnId"] != turn_id:
                 raise ValueError("这项请求已处理或不属于当前任务。")
@@ -253,10 +280,12 @@ class CodexTask:
 
 
 class CodexTasks:
-    def __init__(self, report):
+    def __init__(self, report, data_dir):
         self.report = report
+        self.data_dir = data_dir
         self.jobs = {}
         self.lock = Lock()
+        self.closing = False
 
     def start(self, conversation, cwd, message, model="", reasoning="", job_id="", resume_thread="", feedback=None,
               additional_context=None, sandbox=None, approval_policy=None, reviewer=None) -> tuple[str, bool]:
@@ -266,10 +295,12 @@ class CodexTasks:
         if (directory is None and not resume_thread) or (
                 directory is not None and (not directory.is_absolute() or not directory.is_dir())):
             raise ValueError("请为新派单指定存在的项目绝对路径，或传入原 Codex 线程 ID 续聊。")
-        exe = find_codex_exe()
+        exe = find_codex_exe(self.data_dir)
         if not exe:
             raise ValueError("未找到本机 Codex 可执行文件。")
         with self.lock:
+            if self.closing:
+                raise ValueError("MCP 服务正在关闭，不能再派单。")
             if job_id and job_id in self.jobs:
                 existing = self.get_locked(conversation, job_id)
                 if existing.feedback != feedback:
@@ -286,10 +317,34 @@ class CodexTasks:
             if not self.report(job, "start", f"已交给 Codex：{title}"):
                 return job.job_id, False
             self.jobs[job.job_id] = job
-            Thread(target=job.run, args=(exe, directory, message, model, reasoning, resume_thread, additional_context,
-                                         sandbox, approval_policy),
-                   daemon=True).start()
+            job.worker = Thread(target=job.run, args=(exe, directory, message, model, reasoning, resume_thread,
+                                                     additional_context, sandbox, approval_policy),
+                                daemon=True)
+            job.worker.start()
             return job.job_id, True
+
+    def shutdown(self):
+        """Reject new dispatches, close the owned connections, then settle receipts."""
+        with self.lock:
+            self.closing = True
+            active = [job for job in self.jobs.values() if not job.done]
+        if not active:
+            return
+        # Close connections concurrently so several waiting approvals do not
+        # multiply the app-server's graceful-shutdown delay.
+        with ThreadPoolExecutor(max_workers=min(8, len(active))) as pool:
+            futures = [pool.submit(job.stop) for job in active]
+            for future in futures:
+                try:
+                    future.result()
+                except (OSError, RuntimeError) as exc:
+                    print(f"Codex connection cleanup: {exc}", file=sys.stderr)
+        deadline = monotonic() + 5
+        for job in active:
+            if job.worker:
+                job.worker.join(timeout=max(0.0, deadline - monotonic()))
+            if not job.done:
+                print(f"Codex receipt not settled at shutdown: {job.job_id}", file=sys.stderr)
 
     def get_locked(self, conversation, job_id):
         job = self.jobs.get(job_id)
@@ -300,6 +355,14 @@ class CodexTasks:
     def get(self, conversation, job_id):
         with self.lock:
             return self.get_locked(conversation, job_id)
+
+    def active_conversations(self):
+        with self.lock:
+            return {job.conversation for job in self.jobs.values() if not job.done}
+
+    def active_count(self):
+        with self.lock:
+            return sum(not job.done for job in self.jobs.values())
 
     def pending_request(self, conversation, ref):
         with self.lock:

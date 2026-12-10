@@ -19,10 +19,11 @@ A global Antigravity plugin (current release: **`v0.1.0`**) that pairs a cyber-p
 
 ## Prerequisites & Setup
 
-- **Python 3.11+ (Required)**: Ensure `python` is available on `PATH`, then install the server dependencies:
+- **Python 3.11+ (Required)**: Ensure `python` is available on the host's `PATH`. From the plugin directory, install its isolated dependencies:
   ```bash
-  pip install -r chat-app/requirements.txt
+  python chat-app/launch.py --setup
   ```
+  Dependencies are installed under the persistent plugin data directory, not into the system Python. Existing working installations can keep using their current dependencies. Run `python chat-app/launch.py --doctor` or open **Settings → Runtime environment** to inspect the interpreter, dependencies and Codex path.
 - **UI Bundle (Optional, only needed when editing frontend sources)**: A prebuilt bundle is committed at `chat-app/dist/chat-app.html`. To rebuild from source:
   ```bash
   cd chat-app/ui
@@ -30,13 +31,13 @@ A global Antigravity plugin (current release: **`v0.1.0`**) that pairs a cyber-p
   npm run build
   ```
 - **UI Localization**: The chat panel automatically follows your system/host language (`English` or `简体中文`), and can be switched live under **⋯ → Settings → Language**.
-- **Sticker Library (Optional)**: Defaults to `~/.gemini/antigravity/plugin_data/codex-chatops/stickers`, or override with `CHATOPS_STICKER_LIBRARY` (thumbnails/downloads cached under `<library>/.cache`).
-- **Codex Overseer Integration (Optional)**: Requires Codex CLI / App Server installed and signed in locally (desktop state & transcripts read from `~/.codex/`).
+- **Sticker Library (Optional)**: Defaults to `<PLUGIN_DATA>/stickers`, or override with `CHATOPS_STICKER_LIBRARY` (thumbnails/downloads cached under `<library>/.cache`).
+- **Codex Coordination (Core)**: Requires Codex CLI / App Server installed and signed in locally (desktop state & transcripts read from `~/.codex/`).
 - **Local Voice Synthesis (Optional)**: Requires a local GPT-SoVITS runtime and weights under `<PLUGIN_DATA>/voice-runtime`, plus `ffmpeg` on `PATH` (or `FFMPEG_PATH` env var).
 
 ## Repository Layout
 
-- `rules/AGENTS.md`: Reply routing (right-pane chat vs. left-pane engineering artifacts), upstream-first doc verification, the 6 architecture review rules, and Codex dispatch discipline.
+- `rules/AGENTS.md`: Antigravity/Codex integration contract. `presets/overseer.md`: editable default coordination, model-selection and review policy.
 - `rules/chat-persona.md`: Default conversational persona.
 - `skills/meme-stickers/SKILL.md`: On-demand sticker selection, reaction, and library management workflow.
 - `mcp_config.json` & `chat-app/`: Sidebar chat MCP server (`codex-chatops_chat` / `chatops_chat`) supporting multi-bubble delivery, stickers, message favorites, optional voice narration, and EN/ZH UI localization. Click the avatar to customize display name, avatar, background, narration speed, sticker enthusiasm, and persona.
@@ -57,6 +58,12 @@ Use **＋ New** to start a fresh thread in the current project. Hovering (or foc
 
 Cross-conversation sending and background Codex receipt wakeup require enabling **Cross-conversation delivery & receipts** once in **⋯ → Settings** ([Antigravity Sidecar docs](https://antigravity.google/docs/sidecars)).
 
+## Updating
+
+Wait for active Codex tasks to finish before updating or restarting the plugin. Preserve the plugin name and its data directory. Use Antigravity's plugin installation/update mechanism to replace the source, then run the setup command if the dependency requirements changed. Dependency directories are keyed by interpreter ABI, platform and requirements, without overwriting the previous runtime. Workflows, profile, local history, independent task records and runtime settings stay under `PLUGIN_DATA`. Before the first update to the separate task store, finish active tasks and reload both MCP and the sender sidecar. Existing task IDs are retained during migration. Normal MCP shutdown closes its own Codex connections; results without a terminal event are marked unconfirmed. Running tasks do not resume across MCP restarts. Clearing ordinary chat retains Codex tasks, approvals, receipts and diffs.
+
 ## Using Codex Directly in Chat
+
+Open **⋯ → Settings → Collaboration workflow** to customize delegation, model selection, verification and feedback. The default preset retains the Codex overseer workflow. Reply location (sidebar or Antigravity's native chat), the default reviewer for new tasks, and the context reminder threshold can be configured independently. These settings are stored in `PLUGIN_DATA/workflow.json`, not the installation directory. The next agent invocation receives the updated policy; running tasks retain their existing permissions and reviewer. See [architecture and migration plan](docs/architecture.md).
 
 Describe a task in any Codex ChatOps chat thread to dispatch Codex with explicit sandbox and approval settings. Linked Codex subthreads appear as orbiting satellites beside the avatar; click to inspect child transcripts and click again to return. Live turn diffs appear as collapsible file cards above dispatch bubbles, opening into a scrollable inline diff viewer with edge-fade indicators.

@@ -368,16 +368,16 @@ export function attachBubbleFoilInspect(messages, codexPearl, field, selectRow, 
     resetMotion();
   }
 
-  function hasTextSelection() {
-    return window.getSelection?.()?.isCollapsed === false;
-  }
-
   function isRowControl(target) {
-    return target?.closest?.(".message-tools, .mini-avatar, .message-status-action, .diff-card");
+    return target?.closest?.(".message-tools, .mini-avatar, .message-status-action, .diff-card, input, textarea, select, [contenteditable='true']");
   }
 
   window.addEventListener("pointerdown", event => {
-    if (event.button === 0 && event.isPrimary !== false) suppressClick = undefined;
+    if (event.button !== 0 || event.isPrimary === false) return;
+    cancelHold();
+    suppressClick = undefined;
+    // A new primary press also recovers from a missed release in the host.
+    if (press) endPress({ pointerId: press.pointerId }, false);
   }, { capture: true, passive: true });
   messages.addEventListener("pointerdown", event => {
     if (event.button !== 0 || event.isPrimary === false) return;
@@ -391,8 +391,9 @@ export function attachBubbleFoilInspect(messages, codexPearl, field, selectRow, 
     } else {
       hold = gesture;
       hold.timer = setTimeout(() => {
+        if (hold !== gesture) return;
         cancelHold();
-        if (row.parentNode !== messages || hasTextSelection()) return;
+        if (row.parentNode !== messages) return;
         closeMenu();
         suppressClick = gesture;
         messages.dataset.selecting = "true";
@@ -426,19 +427,20 @@ export function attachBubbleFoilInspect(messages, codexPearl, field, selectRow, 
   }, { passive: true });
 
   window.addEventListener("pointermove", event => {
-    if (hold && event.pointerId === hold.pointerId && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) >= 8) {
+    if (hold && event.pointerId === hold.pointerId && Math.hypot(event.clientX - hold.x, event.clientY - hold.y) >= (hold.touch ? 14 : 9)) {
       cancelHold();
     }
-  }, { passive: true });
+  }, { capture: true, passive: true });
   window.addEventListener("pointerup", event => {
     if (event.pointerId === hold?.pointerId) cancelHold();
     endPress(event, true);
-  }, { passive: true });
+  }, { capture: true, passive: true });
   window.addEventListener("pointercancel", event => {
     if (event.pointerId === hold?.pointerId) cancelHold();
     if (event.pointerId === suppressClick?.pointerId) suppressClick = undefined;
     endPress(event, false);
-  }, { passive: true });
+  }, { capture: true, passive: true });
+  messages.addEventListener("dragstart", cancelHold);
   messages.addEventListener("click", event => {
     const row = event.target?.closest?.(".message");
     const suppressed = suppressClick && (event.pointerId === suppressClick.pointerId
@@ -447,7 +449,7 @@ export function attachBubbleFoilInspect(messages, codexPearl, field, selectRow, 
     if (suppressed) suppressClick = undefined;
     event.preventDefault();
     event.stopImmediatePropagation();
-    if (!suppressed && !event.detail && !hasTextSelection()) selectRow(row);
+    if (!suppressed && !event.detail) selectRow(row);
   }, true);
   messages.addEventListener("contextmenu", event => {
     if (event.target?.closest?.(".diff-card") || (!hold?.touch && !suppressClick?.touch && !messages.dataset.selecting)) return;

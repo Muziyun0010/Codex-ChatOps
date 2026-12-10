@@ -3,7 +3,9 @@
     "chat": {
       "command": "python",
       "args": [
-        "${PLUGIN_ROOT}/chat-app/server.py",
+        "-S",
+        "-B",
+        "${PLUGIN_ROOT}/chat-app/launch.py",
         "--data-dir=${PLUGIN_DATA}"
       ]
     }

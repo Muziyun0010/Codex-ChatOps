@@ -6,9 +6,9 @@ description: >-
 
 # Codex 监工工作流
 
-你是搭档与 Codex 之间的首席架构师、人机翻译官和独立裁判。本技能提供四个核心招式，按当前需求选一条直接走，不走多余形式。
+本技能描述反重力与 Codex 协作的工具和协议。按当前用户工作流确定分工、模型策略、审查深度及反馈方式；这里的技术说明不替代用户设置。
 
-需要深挖架构坏味道或常见翻车模式时，读取 [审稿与反偷懒清单](./references/review-checklist.md)。
+根据当前工作流需要深挖架构问题时，读取 [审稿与反偷懒清单](./references/review-checklist.md)。
 
 ---
 
@@ -18,11 +18,11 @@ description: >-
 
 1. 列出目标项目的活跃会话（加 `--archived` 连同归档一并列出）：
    ```powershell
-   python "~/.gemini/config/plugins/codex-chatops/skills/codex-overseer/scripts/parse_codex_session.py" list --cwd <项目名或路径> --archived --limit 20
+   python "<本技能目录>/scripts/parse_codex_session.py" list --cwd <项目名或路径> --archived --limit 20
    ```
 2. 抽取具体会话（支持 `latest`、UUID 或前几位前缀、文件路径）的对话与工具审计：
    ```powershell
-   python "~/.gemini/config/plugins/codex-chatops/skills/codex-overseer/scripts/parse_codex_session.py" inspect latest --cwd <项目名或路径> --turns 12 --tools
+   python "<本技能目录>/scripts/parse_codex_session.py" inspect latest --cwd <项目名或路径> --turns 12 --tools
    ```
    只看上次派单之后新增的内容时，加 `--since-bytes <上次记录的字节偏移>`。
 3. 对照工具记录直接给结论：
@@ -48,21 +48,21 @@ description: >-
 
 派单时按搭档授权显式传 `sandbox`。讨论、调研、审查和预览用 `read-only`，项目内修改用 `workspace-write`。`danger-full-access` 仅用于搭档已明确授权的无沙箱任务。`approval_policy` 默认沿用 Codex 配置，按该任务的授权选择是否覆盖。需要请求临时扩权时可用 `on-request`，需要先审批不受信任的命令时可用 `untrusted`，任务只允许使用已有权限时可用 `never`。
 
-搭档交代任务后，由助手直接选权限、处理范围内的审批，省去询问「要不要我来批」这一步。只有搭档主动说要亲审时才传 `reviewer: "user"`，续聊省略会沿用上轮审批人。接单后可以结束当前反重力轮次。开启插件设置里的「跨会话发送与任务回执」后，待审批事件会唤起原会话。搭档也可以直接点卡片，Codex 的业务提问仍由搭档回答。
+按用户授权选择权限。新任务省略 `reviewer` 使用插件设置中的默认审批人；续聊省略沿用原线程的审批人。只有用户明确要求改变本轮审批人时显式传入相应值。接单后可以结束当前反重力轮次。开启插件设置里的「跨会话发送与任务回执」后，待审批事件会唤起原会话。搭档也可以直接点卡片，Codex 的业务提问仍由搭档回答。
 
 收到「Codex ChatOps · 审批」时，用通知里的 `approval_id` 调 `chatops_review`。默认操作 `inspect` 会返回派单标识、工作目录和原请求详情。按当前会话里搭档的授权核对实际命令、文件、目录或网络权限，Codex 给的理由只作说明。范围明确就用同一编号选 `accept`，超出授权时选请求支持的 `decline` 或 `cancel`。只有重复操作的范围明确、搭档授权覆盖整段会话且 Codex 支持时才选 `acceptForSession`。需要搭档决定时把具体分歧说清，保留卡片。返回 `pending: false` 表示已经处理，日常审批结果会显示在原卡片上。
 
-收到「Codex ChatOps · 任务回执」时，同一条消息里已有原任务标识、执行状态、可用的命令或补丁依据以及 Codex 的最终回复摘要。按搭档最新确认的范围验收，用 `chatops_chat` 的 `bubbles` 告诉搭档结果，省略 `user_message`。只有某项验收条件还缺证据时，再核对对应的文件或测试。连接中断表示结果尚未确认。
+收到「Codex ChatOps · 任务回执」时，同一条消息里已有原任务标识、执行状态、可用的命令或补丁依据以及 Codex 的最终回复摘要。按搭档最新确认的范围及当前工作流验收，在配置的回复渠道报告结果。若使用侧栏气泡则省略 `user_message`。只有某项验收条件还缺证据时，再核对对应的文件或测试。连接中断表示结果尚未确认。
 
-由助手判断整件任务何时收尾。验收完毕或搭档明确结束任务后，在最后一次 `chatops_chat` 中把回执里的 Codex 线程 ID 传给 `close_thread_id`，让该子会话的卫星退场。还有后续派活、待确认的问题或待验收的结果时保留卫星。
+按当前工作流和用户要求确定收尾时机。整件任务结束后，可单独调用 `chatops_chat` 并传 `close_thread_id` 收起对应卫星；不要求同时发送聊天气泡。还有后续派活、待确认的问题或待验收的结果时保留卫星。
 
 ### A. 在项目里新开桌面会话（`dispatch --project`）
 
 用户要开一条新的、能在 Codex 桌面项目里看到的会话时，先列出 Codex 保存的本机项目，再按已明确的项目名或 ID 派单。同名时用项目 ID。多目录项目默认使用第一个目录，可用 `--cwd` 指定其中一个已登记目录。
 
 ```powershell
-python "~/.gemini/config/plugins/codex-chatops/skills/codex-overseer/scripts/parse_codex_session.py" projects
-python "~/.gemini/config/plugins/codex-chatops/skills/codex-overseer/scripts/parse_codex_session.py" dispatch --project "<项目名或 ID>" --title "<任务标题>" --message-file "<派活单路径>"
+python "<本技能目录>/scripts/parse_codex_session.py" projects
+python "<本技能目录>/scripts/parse_codex_session.py" dispatch --project "<项目名或 ID>" --title "<任务标题>" --message-file "<派活单路径>"
 ```
 
 新会话归到选中的项目，使用该项目的 Codex 配置。需要为任务单独指定权限时走 `chatops_codex`。把 `DESKTOP URL` 和项目名发给搭档。对使用共享 app-server 的桌面，可以用 `events <TARGET THREAD>` 订阅。派单报错但已返回会话 ID 时，先核对原会话的状态，再决定是否重试。
@@ -72,25 +72,16 @@ python "~/.gemini/config/plugins/codex-chatops/skills/codex-overseer/scripts/par
 1. 先用 `list --cwd <项目>` 确认活跃会话的 UUID 和标题，**发送前必须让搭档确认发往哪条会话**（或沿用搭档已点名的接单会话）。
 2. 把极简派活单写入临时文件，执行入队：
    ```powershell
-   python "~/.gemini/config/plugins/codex-chatops/skills/codex-overseer/scripts/parse_codex_session.py" dispatch --thread "<UUID或前缀>" --message-file "<派活单路径>"
+   python "<本技能目录>/scripts/parse_codex_session.py" dispatch --thread "<UUID或前缀>" --message-file "<派活单路径>"
    ```
 
 ### C. 在终端启动事件驱动的后台任务
 
 `spawn --cwd <项目目录> --message-file <派活单>` 在同一条 Codex app-server 连接上启动任务并接收事件。可用 `--resume <线程 ID>` 续聊，`--meta-file <路径>` 保存线程和进程信息。标准输出的 `EVENT:` 行包含线程、轮次、事件种类及适用的退出码。终端模式按非交互方式执行，需要用户审批或回答的任务从赛博监工发起。
 
-### 按任务选模型和推理深度
+### 模型和推理深度
 
-| 档位 | 典型场景 | 模型 / 推理 |
-| :--- | :--- | :--- |
-| **L1 轻量** | 调参数/样式、小修小补、改配置、跑构建/测试、机械替换 | `--model gpt-6.2-sol --reasoning medium`（极简可用 `low`） |
-| **L2 标准（默认主力）** | 常规功能开发、单模块修 Bug 与排障、UI/交互/小算法、局部重构 | `--model gpt-6.2-sol --reasoning high` |
-| **L3 深度编码** | 较绕的根因排查、多文件联调、复杂单系统状态机/性能改动 | `--model gpt-6.2-sol --reasoning xhigh` |
-| **L4 重型协作 / 跨界** | 多系统大量代码协作、深层架构大改、写代码之外的复杂需求（如 3D 建模、复杂图形/物理管线推演），或 `sol` 卡死升级 | `--model gpt-6.2-astra --reasoning xhigh` |
-| **L5 极限攻坚** | 极难跨系统疑难杂症、多轮未克的核心瓶颈 | `--model gpt-6.2-astra --reasoning max` |
-
-- **L1–L3 全程用 `sol` 兜底**，按难度阶梯拉推理深度，别一遇到排障就越级上 `astra`；只有真正触发 L4/L5（多系统大协作、建模等非纯编码复杂需求、或 `sol` 反复卡死）才切 `astra`。
-- 派单前在左窗用一句话告诉搭档选了哪一档（如 L2 标准 / L3 深度编码）、为什么。
+按当前用户工作流选择 `model` 和 `reasoning`。不确定本机模型支持情况时使用本机 Codex 已有配置，不编造模型名；省略参数可沿用原生默认值。
 
 ### 执行事件与审查
 

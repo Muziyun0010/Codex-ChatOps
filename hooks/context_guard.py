@@ -1,6 +1,6 @@
-"""Apply saved chat style changes and warn before the 200K pricing tier.
+"""Apply saved collaboration/profile changes and optional context reminders.
 
-Pricing warnings use user-only markdown via
+Context warnings use user-only markdown via
 `systemMessage: ""` + `metadata.user_markdown`, and only checks on turn start
 (`invocationNum == 1`).
 """
@@ -10,16 +10,17 @@ import json
 import os
 from pathlib import Path
 import sys
-import tempfile
 
-SOFT_THRESHOLD = 175_000
-HARD_THRESHOLD = 195_000
-PRICING_CLIFF = 200_000
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "chat-app"))
+from runtime_paths import plugin_data_dir
+from workflow_config import load_workflow, workflow_instruction
+
 MAX_STATE_ENTRIES = 100
 PROFILE_PREFIX = "[codex-chatops "
 PERSONA_PREFIX = PROFILE_PREFIX + "chat-persona "
 STICKER_SEARCH_PREFIX = PROFILE_PREFIX + "auto-search-stickers "
 STICKER_ENTHUSIASM_PREFIX = PROFILE_PREFIX + "sticker-enthusiasm "
+WORKFLOW_PREFIX = PROFILE_PREFIX + "workflow "
 STICKER_PREFERENCES = {
     "low": "克制。默认用文字，简短确认也不主动贴图。只有用户明确要求或一张图能补足明显的情绪时才用。",
     "medium": "适中。遇到明显贴合的情绪、梗或轻反馈时自然用一张，其余回合用文字。",
@@ -87,10 +88,8 @@ def latest_profile_markers(path: Path | None, prefixes: list[str]) -> dict[str, 
     return markers
 
 
-def profile_updates(transcript: Path | None, conversation_id: str) -> list[dict]:
-    base = os.environ.get("PLUGIN_DATA")
-    plugin_name = Path(__file__).resolve().parents[1].name
-    data_dir = Path(base) if base else Path.home() / ".gemini" / "antigravity" / "plugin_data" / plugin_name
+def profile_updates(transcript: Path | None, conversation_id: str, workflow: dict) -> list[dict]:
+    data_dir = plugin_data_dir()
     try:
         profile = json.loads((data_dir / "profile.json").read_text(encoding="utf-8-sig"))
     except (OSError, ValueError):
@@ -106,6 +105,8 @@ def profile_updates(transcript: Path | None, conversation_id: str) -> list[dict]
         "用户在聊天资料里选择了这一档。用这一档决定贴表情（reaction）和发图片气泡的频率，"
         "优先于聊天人设和 meme-stickers 技能里的默认频率。仍遵循技能里的适用场景和用户的联网搜图开关。"
     ))]
+    revision, instruction = workflow_instruction(workflow)
+    preferences.append((WORKFLOW_PREFIX, "workflow", revision, instruction))
     search_revision = profile.get("auto_search_stickers_revision")
     if isinstance(search_revision, str) and search_revision and type(profile.get("auto_search_stickers")) is bool:
         preferences.append((STICKER_SEARCH_PREFIX, "auto-search-stickers", search_revision, (
@@ -161,10 +162,7 @@ def read_latest_context_tokens(path: Path) -> int | None:
 
 
 def state_file_path() -> Path:
-    base = os.environ.get("PLUGIN_DATA")
-    if base:
-        return Path(base) / "context_guard_state.json"
-    return Path(tempfile.gettempdir()) / "chatops_context_guard_state.json"
+    return plugin_data_dir() / "context_guard_state.json"
 
 
 def load_state(path: Path) -> dict[str, str]:
@@ -200,8 +198,10 @@ def main() -> int:
         return emit([])
 
     transcript = resolve_transcript(hook_input)
-    steps = profile_updates(transcript, str(hook_input.get("conversationId") or "").strip())
-    if not transcript or int(hook_input.get("invocationNum") or 1) != 1:
+    workflow = load_workflow(plugin_data_dir())
+    steps = profile_updates(transcript, str(hook_input.get("conversationId") or "").strip(), workflow)
+    limit = workflow["context_limit"]
+    if not limit or not transcript or int(hook_input.get("invocationNum") or 1) != 1:
         return emit(steps)
 
     total = read_latest_context_tokens(transcript)
@@ -212,30 +212,30 @@ def main() -> int:
     spath = state_file_path()
     state = load_state(spath)
 
-    if total < SOFT_THRESHOLD:
+    if total < limit * 0.875:
         if cid in state:
             state.pop(cid, None)
             save_state(spath, state)
         return emit(steps)
 
     k_str = f"{total / 1000:.1f}K"
-    cliff_str = f"{PRICING_CLIFF // 1000}K"
+    cliff_str = f"{limit / 1000:g}K"
 
-    if total >= HARD_THRESHOLD:
-        state[cid] = "hard"
+    if total >= limit * 0.975:
+        state[cid] = f"hard:{limit}"
         save_state(spath, state)
         msg = (
-            f"> **上下文触红线（{k_str} / {cliff_str} 计价分界）**："
-            f"即将或已跨入 {cliff_str}+ 长上下文阶梯计价档，建议立刻输入 `/compact` 压缩或新开会话。"
+            f"> **上下文触红线（{k_str} / {cliff_str} 提醒阈值）**："
+            "已接近或超过用户设定的阈值，建议压缩上下文或新开会话。"
         )
     else:
-        if state.get(cid) == "soft":
+        if state.get(cid) == f"soft:{limit}":
             return emit(steps)
-        state[cid] = "soft"
+        state[cid] = f"soft:{limit}"
         save_state(spath, state)
         msg = (
-            f"> **上下文预警（{k_str} / {cliff_str} 计价分界）**："
-            f"快到 {cliff_str} 长上下文计价线了，收完手里这一步建议敲 `/compact` 或新开会话。"
+            f"> **上下文预警（{k_str} / {cliff_str} 提醒阈值）**："
+            "接近用户设定的阈值，收尾后可使用 `/compact` 或新开会话。"
         )
 
     steps.append({"systemMessage": {"systemMessage": "", "metadata": {"user_markdown": msg}}})

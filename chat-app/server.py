@@ -15,7 +15,7 @@ from functools import lru_cache
 from datetime import UTC, datetime, timedelta
 from io import BytesIO
 from itertools import islice
-from os import environ, fsync, pathsep
+from os import environ, pathsep
 from pathlib import Path
 from runpy import run_path
 from textwrap import wrap
@@ -34,7 +34,14 @@ from fastmcp.server.middleware import Middleware
 from fastmcp.tools import ToolResult
 from mcp.types import ToolAnnotations
 from typing_extensions import NotRequired, TypedDict
-from target_delivery import USER_DELIVERY_TITLE, exclusive_file, lock_held, run_sender, sender_online, slash_commands
+from runtime_paths import load_runtime, plugin_data_dir, sticker_library, validate_codex_path
+from launch import runtime_status
+from storage import atomic_write, exclusive_file, file_version, lock_held, read_json, read_rows as read_history, write_rows as write_history
+from task_records import (chat_paths, dispatch_owners, merge_timeline, migrate_task_records,
+                          owners_running, read_tasks, read_timeline, task_path_for, timeline_version,
+                          unfinished_dispatches, write_tasks)
+from workflow_config import load_workflow, validate_workflow, workflow_view
+from target_delivery import USER_DELIVERY_TITLE, run_sender, sender_online, slash_commands
 from host_conversations import conversation_working, host_call, manage as manage_native_conversation
 from native_recall import locate_turn, recall_live_input, revert_conversation, rewind_state, sync_inputs
 from codex_tasks import APPROVAL_TITLES, CodexTasks, finished_turn
@@ -51,8 +58,7 @@ SENDER_SIDECAR = "codex-chatops/chat-sender"
 DEFAULT_DISPLAY_NAME = "搭档"
 CODEX_RECEIPT_TITLE = "Codex ChatOps · 任务回执"
 CODEX_REVIEW_TITLE = "Codex ChatOps · 审批"
-DEFAULT_LIBRARY = Path.home() / ".gemini" / "antigravity" / "plugin_data" / "codex-chatops" / "stickers"
-LIBRARY = Path(environ["CHATOPS_STICKER_LIBRARY"]).expanduser() if environ.get("CHATOPS_STICKER_LIBRARY") else DEFAULT_LIBRARY
+LIBRARY = sticker_library(plugin_data_dir())
 HOST_CONVERSATIONS = Path.home() / ".gemini" / "antigravity" / "conversations"
 HOST_CONVERSATION_SOURCE = Path(__file__).with_name("host_conversations.py")
 native_conversation_version = None
@@ -275,10 +281,6 @@ class SetFavoriteNote(TypedDict):
     note: NotRequired[str]
 
 
-def read_json(path: Path):
-    return json.loads(path.read_text(encoding="utf-8-sig"))
-
-
 def load_profile(path: Path) -> dict:
     try:
         profile = read_json(path)
@@ -303,28 +305,6 @@ def profile_display_name(path: Path) -> str:
     except (OSError, ValueError):
         return DEFAULT_DISPLAY_NAME
     return name if isinstance(name, str) and name.strip() else DEFAULT_DISPLAY_NAME
-
-
-def atomic_write(path: Path, data: bytes, *, expected=...) -> bool:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    file = tempfile.NamedTemporaryFile(dir=path.parent, prefix=f".{path.name}-", delete=False)
-    temporary = Path(file.name)
-    try:
-        with file:
-            file.write(data)
-            file.flush()
-            fsync(file.fileno())
-        if expected is not ...:
-            try:
-                current = path.read_bytes()
-            except FileNotFoundError:
-                current = None
-            if current != expected:
-                return False
-        temporary.replace(path)
-        return True
-    finally:
-        temporary.unlink(missing_ok=True)
 
 
 def sender_setting(path: Path, enabled: bool | None = None) -> bool:
@@ -505,17 +485,6 @@ def saved_pane_conversation(path, version, open_id):
     return owners.pop() if len(owners) == 1 else ""
 
 
-def write_history(path: Path, messages: list[dict]) -> None:
-    atomic_write(path, json.dumps(messages, ensure_ascii=False).encode("utf-8"))
-
-
-def read_history(path: Path) -> list[dict]:
-    try:
-        return read_json(path)
-    except FileNotFoundError:
-        return []
-
-
 def run_conversation_request(path):
     global manage_native_conversation, native_conversation_version
     # Claim before calling the host so a restart or second file event cannot repeat the operation.
@@ -545,6 +514,14 @@ def run_conversation_request(path):
 def manage_conversation(data_dir, action, source=""):
     if environ.get("ANTIGRAVITY_LS_ADDRESS") and environ.get("ANTIGRAVITY_CSRF_TOKEN"):
         return manage_native_conversation(action, source)
+    # Reading the catalog does not require the optional delivery sidecar.
+    # The native adapter can authenticate to the MCP's owning language server.
+    if action in ("list", "get"):
+        try:
+            return manage_native_conversation(action, source)
+        except (OSError, ValueError, KeyError):
+            if not sender_online(data_dir):
+                raise
     if not sender_online(data_dir):
         raise ValueError("请在插件设置中启用跨会话发送，等待组件就绪。")
     path = data_dir / "threads" / (uuid4().hex + ".conversation")
@@ -572,7 +549,7 @@ def manage_conversation(data_dir, action, source=""):
 
 
 def purge_missing_conversation(path, lookup=None):
-    if not NATIVE_ID.fullmatch(path.stem) or not path.is_file():
+    if not NATIVE_ID.fullmatch(path.stem) or not (path.is_file() or task_path_for(path).is_file()):
         return
     lookup = lookup or manage_native_conversation
     if not host_archive_file(path.stem) and lookup("get", path.stem) is None:
@@ -655,11 +632,14 @@ def prune_attachments(
 
 
 def remove_conversation_files(path):
-    """Remove the confirmed deleted chat under the caller's history lock."""
+    """Remove a deleted host conversation; never discard a live task's state."""
+    data_dir = path.parent.parent
     if path.is_file():
-        CodexDiffs(path.parent.parent).clear(path.stem)
         path.unlink(missing_ok=True)
-        prune_attachments(path.parent.parent)
+        prune_attachments(data_dir)
+    if not owners_running(data_dir, dispatch_owners(read_tasks(path)), {}):
+        task_path_for(path).unlink(missing_ok=True)
+        CodexDiffs(data_dir).clear(path.stem)
 
 
 def host_archive_file(conv):
@@ -674,8 +654,13 @@ def local_conversation_status(conv):
     root = HOST_CONVERSATIONS.parent
     try:
         annotation = root / "annotations" / (conv + ".pbtxt")
-        if annotation.is_file() and re.search(r"(?m)^\s*archived:\s*true\s*$", annotation.read_text(encoding="utf-8")):
-            return "archived"
+        if annotation.is_file():
+            # Protobuf text can put multiple fields on a single line. Strip
+            # quoted strings so text in a title cannot impersonate a field.
+            fields = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', '""',
+                            annotation.read_text(encoding="utf-8"))
+            if re.search(r"(?<!\w)archived\s*:\s*true\b", fields):
+                return "archived"
         if host_archive_file(conv):
             return "archived"
         if (HOST_CONVERSATIONS / (conv + ".db")).is_file():
@@ -693,14 +678,6 @@ def favorite_key(item: dict) -> tuple[str, ...]:
     if item["message_id"]:
         return item["conversation_id"], item["message_id"]
     return (item["id"],)
-
-
-def file_version(path: Path):
-    try:
-        st = path.stat()
-    except FileNotFoundError:
-        return None
-    return st.st_mtime_ns, st.st_size, st.st_ino
 
 
 def read_state_path(data_dir: Path) -> Path:
@@ -737,22 +714,53 @@ def drop_thread_read(data_dir: Path, conv_id: str) -> None:
         save_read_state(data_dir, state)
 
 
+def seed_thread_read(data_dir: Path, conv_id: str, history: list[dict]) -> None:
+    if not conv_id:
+        return
+    state = load_read_state(data_dir)
+    if conv_id in state:
+        return
+    last_existing_id = history[-1].get("id", "") if history else ""
+    state[conv_id] = last_existing_id or "__UNREAD_ALL__"
+    save_read_state(data_dir, state)
+
+
+UNREAD_SENDERS = {"assistant", "codex"}
+
+
 def count_unread(rows_meta: tuple[tuple[str, str], ...], read_id: str) -> int:
     if not read_id or not rows_meta:
         return 0
     if read_id == "__UNREAD_ALL__":
-        return sum(1 for _, sender in rows_meta if sender == "assistant")
+        return sum(1 for _, sender in rows_meta if sender in UNREAD_SENDERS)
     for idx in range(len(rows_meta) - 1, -1, -1):
         if rows_meta[idx][0] == read_id:
-            return sum(1 for _, sender in rows_meta[idx + 1:] if sender == "assistant")
+            return sum(1 for _, sender in rows_meta[idx + 1:] if sender in UNREAD_SENDERS)
     return 0
+
+
+def count_other_unread(data_dir: Path, exclude_conv_id: str) -> int:
+    total = 0
+    for cid, read_id in load_read_state(data_dir).items():
+        if cid == exclude_conv_id or not CONV_ID_RE.fullmatch(cid):
+            continue
+        if local_conversation_status(cid) in {"archived", "deleted", "unavailable"}:
+            continue
+        path = thread_path(data_dir, cid)
+        try:
+            _, _, _, rows_meta, _ = thread_summary(path, timeline_version(path))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            continue
+        total += count_unread(rows_meta, read_id)
+    return total
 
 
 @lru_cache(maxsize=512)
 def thread_summary(path, version):
-    history = read_history(path)
+    tasks = read_tasks(path)
+    history = merge_timeline(read_history(path), tasks)
     if not isinstance(history, list) or not history:
-        return 0, "", "", ()
+        return 0, "", "", (), ()
     preview = ""
     for row in reversed(history):
         preview = row.get("text", "").strip()
@@ -763,33 +771,33 @@ def thread_summary(path, version):
         if preview:
             break
     rows_meta = tuple((row.get("id", ""), row.get("sender", "")) for row in history if isinstance(row, dict))
-    return len(history), history[-1]["ts"], preview[:36], rows_meta
+    return len(history), history[-1]["ts"], preview[:36], rows_meta, dispatch_owners(tasks)
 
 
-def scan_threads(data_dir: Path, native=None, *, project_id: str = "") -> list[dict]:
-    if native and project_id and not any("project_id" in item for item in native.values()):
-        project_id = ""  # The cached catalog can still come from a sidecar without project metadata.
-    host_rows = {cid: {**item, "count": 0} for cid, item in (native or {}).items()
-                 if not project_id or item.get("project_id") == project_id}
+def scan_threads(data_dir: Path, native=None, *, active_codex=(), leases=None) -> list[dict]:
+    if leases is None:
+        leases = {}
+    host_rows = {cid: {**item, "count": 0, "codex_waiting": cid in active_codex}
+                 for cid, item in (native or {}).items()}
     read_state = load_read_state(data_dir)
     local_rows = []
-    for path in (data_dir / "threads").glob("*.json"):
+    for path in chat_paths(data_dir):
         if not CONV_ID_RE.fullmatch(path.stem):
             continue
         try:
             host_row = host_rows.get(path.stem)
             if host_row is None:
-                if project_id:
-                    continue
                 status = local_conversation_status(path.stem)
                 if status == "unavailable" or (native is not None and status != "archived"):
                     continue
-            count, updated, preview, rows_meta = thread_summary(path, file_version(path))
+            count, updated, preview, rows_meta, owners = thread_summary(path, timeline_version(path))
             if not count:
                 continue
             unread = count_unread(rows_meta, read_state.get(path.stem, ""))
+            codex_waiting = path.stem in active_codex or owners_running(data_dir, owners, leases)
             if host_row is not None:
                 host_row["count"] = count
+                host_row["codex_waiting"] = codex_waiting
                 if preview:
                     host_row["latest_message"] = preview
                 if unread > 0:
@@ -802,6 +810,7 @@ def scan_threads(data_dir: Path, native=None, *, project_id: str = "") -> list[d
                 "updated_at": updated,
                 "count": count,
                 "archived": status == "archived",
+                "codex_waiting": codex_waiting,
             }
             if unread > 0:
                 item["unread"] = unread
@@ -819,7 +828,7 @@ def thread_search_matches(data_dir, threads, terms):
         if not thread["count"]:
             continue
         try:
-            history = read_history(thread_path(data_dir, thread["id"]))
+            history = read_timeline(thread_path(data_dir, thread["id"]))
         except (OSError, ValueError):
             continue
         if not isinstance(history, list):
@@ -1070,6 +1079,9 @@ def react_to_message(history, message_id, sticker_id, *, actor, active=True, sti
 
 
 def visible_message(message: dict) -> dict:
+    if message.get("codex") or "_task_feedback" in message:
+        message = {**message, "task_event": True}
+        message.pop("_task_feedback", None)
     if "_speech_playback" in message:
         message = message.copy()
         message.pop("_speech_playback")
@@ -1224,7 +1236,7 @@ def finish_codex(path, diffs, history, ref, text, events):
     row = make_message("codex", text, "", "", {})
     row.update(author="Codex", codex={**ref, "done": True, "delivery": "queued"}, _codex_result=events)
     history.append(row)
-    write_history(path, history)
+    write_tasks(path, history)
     start = codex_start_message(history, ref["job_id"])
     if start:
         diffs.move(path.stem, {start["id"]: row["id"]})
@@ -1232,36 +1244,38 @@ def finish_codex(path, diffs, history, ref, text, events):
 
 
 def recover_codex_receipts(data_dir):
-    """Only reconcile unfinished dispatches. The original owner always wins while its lock is held."""
+    """Recover recorded results from abandoned owners without resuming execution."""
     history_lock = data_dir / ".history.lock"
     diffs = CodexDiffs(data_dir)
+    with exclusive_file(history_lock):
+        migrate_task_records(data_dir)
+    # Read the native result outside the writer lock. A concurrent MCP or
+    # sidecar may settle the same record first; recheck before committing.
     with ExitStack() as stack:
         client = None
-        for path in (data_dir / "threads").glob("*.json"):
+        for path in chat_paths(data_dir):
             try:
-                rows = read_history(path)  # Atomic snapshot; final writes recheck under the lock.
+                records = read_tasks(path)
             except (OSError, ValueError):
                 continue
-            finished = {r["codex"]["job_id"] for r in rows if r.get("codex", {}).get("done")}
-            for row in rows:
-                ref = row.get("codex", {})
-                job_id = ref.get("job_id")
-                if not job_id or job_id in finished or "request_id" in ref:
-                    continue
+            for row in unfinished_dispatches(records):
+                ref = row["codex"]
+                job_id = ref["job_id"]
                 owner = row.get("_codex_owner")
                 if owner and (not re.fullmatch(r"[0-9a-f]{32}", owner) or
                               lock_held(data_dir / ".codex-owners" / owner)):
                     continue
-                turn_id = ref.get("turn_id") or next((r["codex"]["turn_id"] for r in rows
+                turn_id = ref.get("turn_id") or next((r["codex"]["turn_id"] for r in records
                     if r.get("codex", {}).get("job_id") == job_id and r["codex"].get("turn_id")), "")
                 thread_id = ref.get("thread_id", "")
                 events = []
                 if thread_id and (turn_id or not row.get("feedback")):
                     try:
-                        if client is None and (exe := find_codex_exe()):
+                        if client is None and (exe := find_codex_exe(data_dir)):
                             client = stack.enter_context(codex_app_server(exe))
                         if client:
-                            events = finished_turn(client, thread_id, turn_id, datetime.fromisoformat(row["ts"]).timestamp())
+                            events = finished_turn(client, thread_id, turn_id,
+                                                   datetime.fromisoformat(row["ts"]).timestamp())
                     except (OSError, RuntimeError, KeyError, ValueError):
                         pass
                 if events:
@@ -1273,12 +1287,13 @@ def recover_codex_receipts(data_dir):
                     text = "原任务连接已关闭，无法确认本轮执行结果。"
                     events = [{"method": "connection/error", "reason": text, "sequence": 1}]
                 else:
-                    continue  # An older MCP instance may still own this request.
+                    continue  # A legacy MCP owner may still be running the task.
                 with exclusive_file(history_lock):
-                    history = read_history(path)
-                    start = codex_start_message(history, job_id)
-                    if start and start["id"] == row["id"]:
-                        finish_codex(path, diffs, history, {
+                    current = read_tasks(path)
+                    start = next((r for r in unfinished_dispatches(current)
+                                  if r["codex"]["job_id"] == job_id and r["id"] == row["id"]), None)
+                    if start and not owners_running(data_dir, dispatch_owners([start]), {}):
+                        finish_codex(path, diffs, current, {
                             "job_id": job_id, "thread_id": thread_id, "turn_id": turn_id,
                         }, text, events)
 
@@ -1428,9 +1443,11 @@ def deliver_thread(path, send, enabled=lambda: True):
             if not enabled():
                 return
             history = read_history(path)
+            tasks = read_tasks(path)
+            timeline = merge_timeline(history, tasks)
             request = next((r["_recall"] for r in history if
                             r.get("_recall", {}).get("state") in ("queued", "working")), None)
-            if NATIVE_ID.fullmatch(path.stem) and (request or any(delivery_record(r).get("delivery") == "queued" for r in history)):
+            if NATIVE_ID.fullmatch(path.stem) and (request or any(delivery_record(r).get("delivery") == "queued" for r in timeline)):
                 try:
                     target = manage_native_conversation("get", path.stem)
                 except (KeyError, ValueError, OSError):
@@ -1444,35 +1461,46 @@ def deliver_thread(path, send, enabled=lambda: True):
                     write_history(path, history)
             else:
                 # A leftover claim from a previous sender cannot be safely replayed.
-                interrupted = [state for row in history if (state := delivery_record(row)).get("delivery") == "sending"]
-                for state in interrupted:
-                    state["delivery"] = "unconfirmed"
-                row = next((item for item in history if delivery_record(item).get("delivery") == "queued"), None)
-                if row is None:
+                for records, writer in ((history, write_history), (tasks, write_tasks)):
+                    interrupted = [state for row in records if (state := delivery_record(row)).get("delivery") == "sending"]
+                    for state in interrupted:
+                        state["delivery"] = "unconfirmed"
                     if interrupted:
-                        write_history(path, history)
+                        writer(path, records)
+                row = next((item for item in timeline if delivery_record(item).get("delivery") == "queued"), None)
+                if row is None:
                     return
-                if row["sender"] == "codex":
+                task_delivery = bool(row.get("codex"))
+                if task_delivery:
                     title = CODEX_REVIEW_TITLE if "request_id" in row["codex"] else CODEX_RECEIPT_TITLE
-                    text, reaction_ids = codex_receipt_text(row, history), set()
+                    text, reaction_ids = codex_receipt_text(row, tasks), set()
                 else:
                     title = USER_DELIVERY_TITLE
-                    text, reaction_ids = user_submission(row, history, profile_path=data_dir / "profile.json")
+                    text, reaction_ids = user_submission(row, timeline, profile_path=data_dir / "profile.json")
                 message_id = row["id"]
                 delivery_record(row)["delivery"] = "sending"
-                write_history(path, history)
+                if task_delivery:
+                    write_tasks(path, tasks)
+                else:
+                    write_history(path, history)
         if request:
             deliver_recall(path, lock_path, request, resume, history)
             continue
         outcome = send(title, text)
         with exclusive_file(lock_path):
-            history = read_history(path)
-            row = next((item for item in history if item["id"] == message_id), None)
+            records = read_tasks(path) if task_delivery else read_history(path)
+            row = next((item for item in records if item["id"] == message_id), None)
             if row and (state := delivery_record(row)).get("delivery") == "sending":
                 state["delivery"] = outcome
                 if reaction_ids and outcome == "sent":
-                    acknowledge_reactions(history, reaction_ids)
-                write_history(path, history)
+                    acknowledge_reactions(records, reaction_ids)
+                    tasks = read_tasks(path)
+                    if acknowledge_reactions(tasks, reaction_ids):
+                        write_tasks(path, tasks)
+                if task_delivery:
+                    write_tasks(path, records)
+                else:
+                    write_history(path, records)
 
 
 def model_state(
@@ -2145,14 +2173,19 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                 prune_attachments(data_dir)
         try:
             with exclusive_file(lease):
-                await asyncio.to_thread(startup_housekeeping)
-                yield {}
+                try:
+                    await asyncio.to_thread(startup_housekeeping)
+                    yield {}
+                finally:
+                    # Keep the owner's lease until its child connections have
+                    # been closed and their final receipts have been recorded.
+                    with CancelScope(shield=True):
+                        process = voice.process
+                        voice.stop()
+                        await asyncio.to_thread(codex.shutdown)
+                        if process is not None:
+                            await process.communicate()
         finally:
-            process = voice.process
-            voice.stop()
-            if process is not None:
-                with CancelScope(shield=True):
-                    await process.communicate()
             with suppress(PermissionError):
                 lease.unlink(missing_ok=True)
 
@@ -2188,7 +2221,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                     if not reconcile:
                         return items
                     catalog = items
-                    for path in (data_dir / "threads").glob("*.json"):
+                    for path in chat_paths(data_dir):
                         if path.stem not in catalog and not (HOST_CONVERSATIONS / (path.stem + ".db")).is_file():
                             with suppress(KeyError, ValueError, OSError):
                                 purge_missing_conversation(path, lambda action, cid: manage_conversation(data_dir, action, cid))
@@ -2224,6 +2257,9 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         if not conv:
             raise ToolError("请指定要删除的会话。")
         try:
+            with exclusive_file(history_lock_path):
+                if owners_running(data_dir, dispatch_owners(read_tasks(thread_path(data_dir, conv))), {}):
+                    raise ToolError("请先结束该会话中的 Codex 任务，再删除会话。")
             manage_conversation(data_dir, "delete", conv)
             with exclusive_file(history_lock_path):
                 remove_conversation_files(thread_path(data_dir, conv))
@@ -2299,9 +2335,9 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
             project_name = codex_project_name(job.cwd) if job.cwd and not job.thread_id else ""
         path = thread_path(data_dir, job.conversation)
         with exclusive_file(history_lock_path):
-            if not path.is_file() and (action != "start" or local_conversation_status(job.conversation) == "unavailable"):
-                return False
-            history = read_history(path)
+            if action == "start" and local_conversation_status(job.conversation) == "unavailable":
+                raise ValueError("原会话暂不可用，不能派单。")
+            history = read_tasks(path)
             if action == "thread":
                 start = codex_start_message(history, job.job_id)
                 if start:
@@ -2315,7 +2351,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                         display = codex_dispatch_text(ref)
                     if ref != start["codex"] or display != start["text"]:
                         start.update(codex=ref, text=display)
-                        write_history(path, history)
+                        write_tasks(path, history)
                 return bool(start)
             if action == "diff":
                 start = codex_start_message(history, job.job_id)
@@ -2339,14 +2375,14 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                                 ref["acknowledged"] = False
                                 if request.get("reviewed_by"):
                                     ref["reviewed_by"] = request["reviewed_by"]
-                        write_history(path, history)
+                        write_tasks(path, history)
                         return True
                 return False
             if action == "execution":
                 for ref in receipts:
                     if ref.get("turn_id") == request["turnId"] and ref.get("item_id") == request["itemId"]:
                         ref["execution"] = text
-                write_history(path, history)
+                write_tasks(path, history)
                 return True
             if action == "start":
                 if receipts:
@@ -2376,12 +2412,13 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
             ref = {"job_id": job.job_id, "thread_id": job.thread_id, "turn_id": job.turn_id}
             if action == "finish":
                 events = sorted(job.result_events.values(), key=lambda e: e["sequence"])
+                seed_thread_read(data_dir, job.conversation, merge_timeline(read_history(path), history))
                 return finish_codex(path, diffs, history, ref, text, events)
             message = make_message("codex", text, "", "", {})
             message["author"] = "Codex"
             message["codex"] = {**ref, "done": False}
             if action == "start":
-                job.reviewer = job.reviewer or "assistant"
+                job.reviewer = job.reviewer or load_workflow(data_dir)["reviewer"]
                 message["_codex_owner"] = owner
                 message["_codex_prompt_preview"] = text
                 message["codex"].update(resumed=bool(job.thread_id), project_name=project_name, thread_name=thread_name, reviewer=job.reviewer)
@@ -2393,11 +2430,12 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                 message["codex"]["item_id"] = request.get("itemId")
                 if job.reviewer == "assistant" and request["method"] in APPROVAL_TITLES:
                     message["codex"]["delivery"] = "queued"
+            seed_thread_read(data_dir, job.conversation, merge_timeline(read_history(path), history))
             history.append(message)
-            write_history(path, history)
+            write_tasks(path, history)
         return True
 
-    codex = CodexTasks(report_codex)
+    codex = CodexTasks(report_codex, data_dir)
 
     def claim_playback(key: str) -> bool:
         with playback_lock:
@@ -2470,10 +2508,14 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         positions: dict
         satellites: dict
         turn_starts: tuple
+        codex_owners: frozenset
+        chat_rows: list
 
     @lru_cache(maxsize=2)
     def poll_history(path, version):
-        rows = read_speech_history(path)
+        chat_rows = read_speech_history(path)
+        task_rows = read_tasks(path)
+        rows = merge_timeline(chat_rows, task_rows)
         refs = [row["codex"] for row in rows if row.get("codex")]
         if refs:
             diffs.move(path.stem, completed_diff_anchors(rows))
@@ -2494,14 +2536,15 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         return PollHistory(rows, uuid4().hex,
                            sorted({ref["thread_id"] for ref in refs if ref.get("satellite_closed")}) if refs else None,
                            pending_reaction_feedback(rows, votes_only=True),
-                           any(row.get("_native_turn", {}).get("queued") for row in rows),
+                           any(row.get("_native_turn", {}).get("queued") for row in chat_rows),
                            any(row.get("_recall", {}).get("state") in {
-                               "queued", "working", "submitted", "cancelled", "unconfirmed"} for row in rows),
+                               "queued", "working", "submitted", "cancelled", "unconfirmed"} for row in chat_rows),
                            tuple((row["id"], row["codex"]) for row in rows
                                  if "request_id" in row.get("codex", {}) and not row["codex"].get("reply")),
                            {row["id"]: i for i, row in enumerate(rows)}, titles,
                            tuple(i for i, row in enumerate(rows) if row.get("sender") == "user"
-                                 and (not i or rows[i - 1].get("sender") != "user")))
+                                 and (not i or rows[i - 1].get("sender") != "user")),
+                           dispatch_owners(task_rows), chat_rows)
 
     poll_stickers = None
     sticker_revision = ""
@@ -2565,7 +2608,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         if not conv:
             raise ToolError("需要派单会话标识。")
         with exclusive_file(history_lock_path):
-            history = read_history(thread_path(data_dir, conv))
+            history = read_tasks(thread_path(data_dir, conv))
             ref = next((r["codex"] for r in history
                         if r["id"] == approval_id and "request_id" in r.get("codex", {}) and "delivery" in r["codex"]), None)
         if not ref:
@@ -2592,7 +2635,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
             state = codex.get(conv, job_id).wait(max(0, after))
         except ValueError as exc:
             with exclusive_file(history_lock_path):
-                rows = read_history(thread_path(data_dir, conv))
+                rows = read_tasks(thread_path(data_dir, conv))
             final = next((m for m in reversed(rows) if m.get("codex", {}).get("job_id") == job_id
                           and m["codex"]["done"]), None)
             if not final:
@@ -2638,7 +2681,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         path = thread_path(data_dir, conv)
         request = {"message_id": message_id, "sticker_id": sticker_id}
         with exclusive_file(history_lock_path):
-            history = read_history(path)
+            history = read_tasks(path)
             target = next((row for row in history if row["id"] == message_id), None)
             ref = target and target.get("codex")
             if not ref or not ref.get("job_id"):
@@ -2679,12 +2722,12 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         except (OSError, ValueError, RuntimeError) as exc:
             raise ToolError(str(exc)) from exc
         with exclusive_file(history_lock_path):
-            history = read_history(path)
+            history = read_tasks(path)
             if codex_start_message(history, ref["job_id"]) and not any(row["id"] == operation_id for row in history):
                 row = make_message("user", FEEDBACK_REQUESTS[sticker_id], "", "", {})
-                row.update(id=operation_id, feedback=request)
+                row.update(id=operation_id, feedback=request, _task_feedback=ref["job_id"])
                 history.append(row)
-                write_history(path, history)
+                write_tasks(path, history)
         return ToolResult(content="中断请求已交给 Codex。" if sticker_id == "feedback-pause" else "已送达当前 Codex 轮次。")
 
     @mcp.tool(meta=APP_ONLY)
@@ -2815,13 +2858,19 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
             with exclusive_file(history_lock_path):
                 history = read_speech_history(hpath)
                 synced = sync_host(hpath, history, stickers)
+                tasks = read_tasks(hpath)
+                tasks_changed = False
+                history_changed = False
                 if close_thread_id:
-                    linked = next((ref for row in history if (ref := row.get("codex", {})).get("thread_id") == close_thread_id), None)
+                    linked = next((ref for row in tasks if (ref := row.get("codex", {})).get("thread_id") == close_thread_id), None)
                     if linked is None:
                         raise ToolError("当前会话没有关联这个 Codex 子会话。")
                     linked["satellite_closed"] = True
+                    tasks_changed = True
                 user_message_ids = []
-                if delivery and not confirm_codex_receipt(delivery, history):
+                confirmed = bool(delivery and confirm_codex_receipt(delivery, tasks))
+                tasks_changed |= confirmed
+                if delivery and not confirmed:
                     user_message_ids = saved_user_delivery_ids(history, delivery, stickers)
                     if not user_message_ids:
                         plain_delivery = without_reaction_feedback(delivery, history)
@@ -2834,20 +2883,22 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                         user = make_message("user", user_text, user_sticker, uuid4().hex, stickers, attachments=attachments)
                         history.append(user)
                         user_message_ids.append(user["id"])
+                        history_changed = True
                 reacted = None
                 if reaction is not None:
                     target = reaction.get("message_id", user_message_ids[-1] if user_message_ids else "")
                     if not target:
                         raise ToolError("请指定要回应的 message_id，或传入本轮的 user_message 原话。")
-                    reacted = react_to_message(history, target, reaction["sticker_id"], actor="assistant", stickers=stickers)
+                    if any(row["id"] == target for row in tasks):
+                        reacted = react_to_message(tasks, target, reaction["sticker_id"], actor="assistant", stickers=stickers)
+                        tasks_changed = True
+                    else:
+                        reacted = react_to_message(history, target, reaction["sticker_id"], actor="assistant", stickers=stickers)
+                        history_changed = True
                 batch_id = uuid4().hex
                 new_messages = []
                 if bubbles:
-                    read_state = load_read_state(data_dir)
-                    if conv_id not in read_state:
-                        last_existing_id = history[-1].get("id", "") if history else ""
-                        read_state[conv_id] = last_existing_id or "__UNREAD_ALL__"
-                        save_read_state(data_dir, read_state)
+                    seed_thread_read(data_dir, conv_id, merge_timeline(history, tasks))
                 replying_to = next((r.get("_native_turn") for r in reversed(history)
                                     if r["id"] in user_message_ids and r.get("_native_turn")), None)
                 if not user_message_ids and synced and synced[1] is not None:
@@ -2864,6 +2915,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                             raise ToolError("delay_ms 超出毫秒计时范围。")
                         message["delay_ms"] = delay
                     history.append(message)
+                    history_changed = True
                     if replying_to:
                         message["_native_turn"] = replying_to
                     elif user_message_ids and synced:
@@ -2878,10 +2930,13 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                     ] if echo_ids else []
                     result_history, result_limit = echoed, len(echoed)
                 else:
-                    result_history, result_limit = history, limit
+                    result_history, result_limit = merge_timeline(history, tasks), limit
                 state = model_state(conv_id, result_history, None if silent_close else new_messages, None,
                                     result_limit, user_message_ids=user_message_ids, reacted_message=reacted)
-                write_history(hpath, history)
+                if history_changed:
+                    write_history(hpath, history)
+                if tasks_changed:
+                    write_tasks(hpath, tasks)
             if bubbles:
                 state.update({"host_trajectory_id": synced[0]} if synced else host_trajectory(conv_id))
             summary = ("已收起子会话卫星。" if close_thread_id else "") + ("已贴上表情。" if reacted else "")
@@ -2892,7 +2947,8 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         history: list[dict] = []
         if conv_id:
             with exclusive_file(history_lock_path):
-                history = read_speech_history(thread_path(data_dir, conv_id))
+                hpath = thread_path(data_dir, conv_id)
+                history = merge_timeline(read_speech_history(hpath), read_tasks(hpath))
         state = model_state(conv_id, history, [], stickers, 80 if limit is None else limit)
         if not conv_id:
             # The desktop host saves this tool result under the owning conversation's tab.
@@ -2908,6 +2964,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         conversation_id: str = "", limit: int = 80,
         before_id: str = "", include_threads: bool = True, panel_open_id: str = "",
         diff_after: int | None = None, include_votes: bool = False, state_after: str = "",
+        mark_read: bool = True,
     ) -> ToolResult:
         nonlocal poll_stickers, sticker_revision
         conv_id = normalize_conv_id(conversation_id)
@@ -2925,7 +2982,6 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                     status = "unavailable"
             if info:
                 status = "archived" if info["archived"] else "active"
-        project_id = info.get("project_id", "") if info else ""
         try:
             stickers = scan_stickers() if not before_id else None
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -2939,6 +2995,10 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         page_end = 0
         initial_state = None
         trajectory = {}
+        # Dispatch takes the task registry lock before the history lock. Other MCP
+        # instances own their tasks through the leases on their dispatch receipts.
+        active_codex = codex.active_conversations()
+        leases = {owner: False}
         path = thread_path(data_dir, conv_id)
         with exclusive_file(history_lock_path):
             if status == "deleted":
@@ -2946,7 +3006,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                 drop_thread_read(data_dir, conv_id)
                 input_versions.pop(conv_id, None)
             elif conv_id and status != "unavailable":
-                snapshot = poll_history(path, file_version(path))
+                snapshot = poll_history(path, timeline_version(path))
                 history = snapshot.rows
                 if before_id:
                     # Page by disk order even when two rows share a timestamp.
@@ -2955,12 +3015,12 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                 else:
                     if snapshot.recalls:
                         recover_recalls(path, read_history(path))
-                        snapshot = poll_history(path, file_version(path))
+                        snapshot = poll_history(path, timeline_version(path))
                     native_db = HOST_CONVERSATIONS / (conv_id + ".db")
-                    synced = sync_host(path, snapshot.rows, stickers or {}, snapshot=snapshot) if native_db.is_file() else None
-                    snapshot = poll_history(path, file_version(path))
+                    synced = sync_host(path, snapshot.chat_rows, stickers or {}, snapshot=snapshot) if native_db.is_file() else None
+                    snapshot = poll_history(path, timeline_version(path))
                     history = snapshot.rows
-                    if history and not (state_after and state_after.startswith(snapshot.revision + "|")):
+                    if mark_read and history and not (state_after and state_after.startswith(snapshot.revision + "|")):
                         mark_thread_read(data_dir, conv_id, history[-1].get("id", ""))
                     if synced:
                         trajectory["host_trajectory_id"] = synced[0]
@@ -2974,7 +3034,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
             if conv_id:
                 anchors = ()
                 if diff_after is None:
-                    threads = scan_threads(data_dir, native, project_id=project_id) if include_threads else None
+                    threads = scan_threads(data_dir, native, active_codex=active_codex, leases=leases) if include_threads else None
                     initial_state = model_state(conv_id, history, None, stickers, limit, threads)
                     anchors = {row["id"] for row in initial_state["messages"] if row.get("codex")}
                 updates, cursor = diffs.updates(conv_id, anchors, diff_after)
@@ -2984,6 +3044,14 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
 
         # Snapshots belong to this disk version. Formatting and live approval locks can run after release.
         approvals = {}
+        pane_id = pane_conversation(panel_open_id) if panel_open_id else ""
+        owner_id = conv_id or pane_id
+        owners = snapshot.codex_owners if snapshot else ()
+        if not conv_id and owner_id and not before_id:
+            with suppress(OSError, ValueError):
+                owner_path = thread_path(data_dir, owner_id)
+                _, _, _, _, owners = thread_summary(owner_path, timeline_version(owner_path))
+        codex_waiting = owner_id in active_codex or owners_running(data_dir, owners, leases)
         for message_id, ref in snapshot.approvals if snapshot else ():
             request = codex.pending_request(conv_id, ref)
             if request:
@@ -2992,7 +3060,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                              trajectory.get("host_trajectory_id", ""), status, str(enabled), ",".join(approvals)))
         unchanged = not before_id and state_after == revision and (not conv_id or diff_after is not None)
         if initial_state is None:
-            threads = scan_threads(data_dir, native, project_id=project_id) if include_threads else None
+            threads = scan_threads(data_dir, native, active_codex=active_codex, leases=leases) if include_threads else None
             state = model_state(conv_id, [] if unchanged else history, None, None if unchanged else stickers, limit, threads)
         else:
             state = initial_state
@@ -3000,6 +3068,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
             state["state_revision"] = revision
         if unchanged:
             state["messages_unchanged"] = True
+        state["codex_waiting"] = codex_waiting
         if status:
             state["conversation_status"] = status
         if not before_id and not unchanged and snapshot and snapshot.closed is not None:
@@ -3032,9 +3101,12 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                 for row in preceding
             ]
         if panel_open_id:
-            state["panel_conversation_id"] = pane_conversation(panel_open_id)
+            state["panel_conversation_id"] = pane_id
         if not before_id:
-            owner_id = conv_id or state.get("panel_conversation_id", "")
+            if not include_threads:
+                other_unread = count_other_unread(data_dir, conv_id)
+                if other_unread > 0:
+                    state["unread_total"] = other_unread
             state.update(trajectory if conv_id else host_trajectory(owner_id))
             if status in {"archived", "deleted"}:
                 state["working"] = False
@@ -3052,19 +3124,71 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         terms = [re.compile(re.escape(term), re.IGNORECASE) for term in query.split()]
         matches = []
         if terms:
-            conv_id = normalize_conv_id(conversation_id)
+            normalize_conv_id(conversation_id)
             native = native_threads(reconcile=False)
-            info = (native or {}).get(conv_id)
-            if native is not None and info is None and NATIVE_ID.fullmatch(conv_id):
-                with suppress(KeyError, ValueError, OSError):
-                    info = manage_conversation(data_dir, "get", conv_id)
-            threads = scan_threads(data_dir, native, project_id=(info or {}).get("project_id", ""))
+            threads = scan_threads(data_dir, native, active_codex=codex.active_conversations(), leases={owner: False})
             scope = (thread for thread in threads if bool(thread.get("archived")) == archived)
             start, end = offset, offset + limit
             matches = list(islice(thread_search_matches(data_dir, scope, terms), start, end + 1))
         return ToolResult(content="会话搜索结果。", structured_content={
             "matches": matches[:limit], "next_offset": offset + limit if len(matches) > limit else None,
         })
+
+    @mcp.tool(meta=APP_ONLY)
+    def chat_runtime_settings(codex_exe: str | None = None) -> ToolResult:
+        """Read runtime diagnostics or explicitly set the user's Codex executable."""
+        if codex_exe is not None:
+            try:
+                value = codex_exe.strip()
+                if value:
+                    value = str(validate_codex_path(value))
+                with exclusive_file(data_dir / ".runtime.lock"):
+                    config = load_runtime(data_dir)
+                    if config.get("codex_exe", "") != value:
+                        config["codex_exe"] = value
+                        atomic_write(data_dir / "runtime.json",
+                                     json.dumps(config, ensure_ascii=False, indent=2).encode("utf-8"))
+            except (OSError, ValueError) as exc:
+                raise ToolError(f"保存运行环境失败：{exc}") from exc
+        status = runtime_status(data_dir)
+        status["active_tasks"] = codex.active_count()
+        status["sender_online"] = sender_online(data_dir)
+        status["voice_running"] = voice.process is not None and voice.process.returncode is None
+        return ToolResult(content="运行环境。", structured_content=status)
+
+    @mcp.tool(meta=APP_ONLY)
+    def chat_workflow_settings(
+        reply_target: Literal["sidebar", "host"] | None = None,
+        reviewer: Literal["assistant", "user"] | None = None,
+        instruction: str | None = None,
+        context_limit: int | None = None,
+        restore_default: bool = False,
+    ) -> ToolResult:
+        """Read or save user-owned Antigravity/Codex collaboration settings."""
+        try:
+            with exclusive_file(data_dir / ".workflow.lock"):
+                config = load_workflow(data_dir)
+                before = dict(config)
+                if reply_target is not None:
+                    config["reply_target"] = reply_target
+                if reviewer is not None:
+                    config["reviewer"] = reviewer
+                if context_limit is not None:
+                    config["context_limit"] = context_limit
+                if restore_default:
+                    config["instruction"] = None
+                elif instruction is not None:
+                    config["instruction"] = (
+                        None if instruction.strip() == workflow_view(config)["default_instruction"]
+                        else instruction.strip()
+                    )
+                config = validate_workflow(config)
+                if config != before:
+                    atomic_write(data_dir / "workflow.json",
+                                 json.dumps(config, ensure_ascii=False, indent=2).encode("utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ToolError(f"读取或保存工作流失败：{exc}") from exc
+        return ToolResult(content="协作工作流设置。", structured_content=workflow_view(config))
 
     @mcp.tool(meta=APP_ONLY)
     def chat_sender_settings(enabled: bool | None = None) -> ToolResult:
@@ -3179,13 +3303,14 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         with exclusive_file(history_lock_path):
             hpath = thread_path(data_dir, conv_id)
             history = read_history(hpath) if conv_id else []
-            if dispatch and (not conv_id or not (native_target or hpath.is_file()) or not all(item.get("message_id") for item in entries)):
+            tasks = read_tasks(hpath) if conv_id else []
+            if dispatch and (not conv_id or not (native_target or hpath.is_file() or tasks) or not all(item.get("message_id") for item in entries)):
                 raise ToolError("请选择一段已有会话。")
             if conv_id:
                 # Import already committed inputs before appending a panel send to this conversation.
                 sync_host(hpath, history)
             prior_length = len(history)
-            by_id = {row["id"]: row for row in history}
+            by_id = {row["id"]: row for row in merge_timeline(history, tasks)}
             saved = []
             stickers = None
             files = {}
@@ -3213,7 +3338,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                     if not conv_id or not message_id or sticker_id:
                         raise ToolError("反馈操作需要原会话和消息编号。")
                     text = message["text"] if message else feedback_request_text(
-                        history, request, profile_display_name(profile_path),
+                        merge_timeline(history, tasks), request, profile_display_name(profile_path),
                     )
                 if message is None:
                     if dispatch and not (sender_setting(host_config) and sender_online(data_dir)):
@@ -3237,7 +3362,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                       != (text, sticker_id, attachments)):
                     raise ToolError("message_id 已被另一条消息使用。")
                 saved.append(visible_message(message))
-            feedback = pending_reaction_feedback(history)
+            feedback = pending_reaction_feedback(merge_timeline(history, tasks))
             created = []
             try:
                 for path, data in files.items():
@@ -3288,9 +3413,14 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
             raise ToolError("请选择要回应的消息和表情。")
         hpath = thread_path(data_dir, conv_id)
         with exclusive_file(history_lock_path):
-            history = read_history(hpath)
-            reacted = react_to_message(history, message_id, sticker_id, actor="user", active=active)
-            write_history(hpath, history)
+            tasks = read_tasks(hpath)
+            if any(row["id"] == message_id for row in tasks):
+                reacted = react_to_message(tasks, message_id, sticker_id, actor="user", active=active)
+                write_tasks(hpath, tasks)
+            else:
+                history = read_history(hpath)
+                reacted = react_to_message(history, message_id, sticker_id, actor="user", active=active)
+                write_history(hpath, history)
         return ToolResult(content="已更新表情回应。", structured_content={
             "conversation_id": conv_id, **reacted,
         })
@@ -3307,6 +3437,9 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
             history = read_history(hpath)
             if acknowledge_reactions(history, acknowledged):
                 write_history(hpath, history)
+            tasks = read_tasks(hpath)
+            if acknowledge_reactions(tasks, acknowledged):
+                write_tasks(hpath, tasks)
         return ToolResult(content="已确认表情回应。", structured_content={"conversation_id": conv_id})
 
     @mcp.tool(meta=APP_ONLY)
@@ -3599,8 +3732,13 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         conv_id = normalize_conv_id(conversation_id)
         with exclusive_file(history_lock_path):
             if conv_id:
-                diffs.clear(conv_id)
-                write_history(thread_path(data_dir, conv_id), [])
+                path = thread_path(data_dir, conv_id)
+                write_history(path, [])
+                tasks = read_tasks(path)
+                if tasks:
+                    mark_thread_read(data_dir, conv_id, tasks[-1]["id"])
+                else:
+                    drop_thread_read(data_dir, conv_id)
             prune_attachments(data_dir)
             cleared_at = datetime.now(UTC).isoformat(timespec="microseconds")
         return ToolResult(
@@ -3617,15 +3755,17 @@ if __name__ == "__main__":
     parser.add_argument("--send-queued", action="store_true")
     args = parser.parse_args()
     if args.send_queued:
-        # Antigravity gives plugin sidecars .../sidecar_data/<plugin>/<sidecar>/data.
-        if not args.data_dir:
-            runtime = Path(environ["ANTIGRAVITY_EXECUTABLE_DATA_DIR"])
-            plugin_dir = runtime.parents[1]
-            args.data_dir = plugin_dir.parents[1] / "plugin_data" / plugin_dir.name
+        args.data_dir = plugin_data_dir(args.data_dir)
+        LIBRARY = sticker_library(args.data_dir)
         config = host_config_path(args.data_dir)
+        if sender_setting(config):
+            recover_codex_receipts(args.data_dir)
         run_sender(args.data_dir, deliver_thread, config, lambda: sender_setting(config),
                    HOST_CONVERSATIONS, run_conversation_request, purge_missing_conversation)
     elif args.data_dir:
+        args.data_dir = plugin_data_dir(args.data_dir)
+        environ["PLUGIN_DATA"] = str(args.data_dir)
+        LIBRARY = sticker_library(args.data_dir)
         create_server(args.data_dir).run(transport="stdio", show_banner=False)
     else:
         parser.error("--data-dir is required for the MCP server")

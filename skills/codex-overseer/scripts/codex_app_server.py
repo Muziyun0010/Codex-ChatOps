@@ -6,9 +6,12 @@ import json
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
-import shutil
 import subprocess
+import sys
 from threading import Lock, Thread
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "chat-app"))
+from runtime_paths import MANIFEST, find_codex_exe
 
 
 APPROVAL_METHODS = {
@@ -82,31 +85,6 @@ def native_event(message, diffs=False):
     return event
 
 
-def find_codex_exe() -> Path | None:
-    env_exe = os.environ.get("CODEX_EXE")
-    if env_exe and Path(env_exe).is_file():
-        return Path(env_exe)
-
-    local_app = os.environ.get("LOCALAPPDATA")
-    if local_app:
-        local = Path(local_app)
-        versions = (path for path in (local / "OpenAI/Codex/bin").rglob("codex.exe") if path.is_file())
-        newest = max(versions, key=lambda path: path.stat().st_mtime, default=None)
-        if newest is not None:
-            return newest
-        for rel in ("Programs/Codex/resources/codex.exe", "Programs/Codex/resources/codex-cli/bin/codex.exe"):
-            p = local / rel
-            if p.is_file():
-                return p
-
-    appserver_exe = Path.home() / ".codex" / "plugins" / ".plugin-appserver" / "codex.exe"
-    if appserver_exe.is_file():
-        return appserver_exe
-
-    which_exe = shutil.which("codex")
-    return Path(which_exe) if which_exe else None
-
-
 class CodexConnection:
     def __init__(self, process, stream, observer, diffs=False):
         self.process = process
@@ -117,12 +95,42 @@ class CodexConnection:
         self.responses = SimpleQueue()
         self.write_lock = Lock()
         self.request_lock = Lock()
+        self.close_lock = Lock()
         self.request_id = 0
+        self.reader = Thread(target=self.read, daemon=True)
+        self.reader.start()
 
     def send(self, message):
         with self.write_lock:
+            if self.process.stdin.closed or self.process.poll() is not None:
+                raise RuntimeError("Codex 连接已关闭。")
             self.process.stdin.write(json.dumps(message) + "\n")
             self.process.stdin.flush()
+
+    def close(self):
+        """Close only the app-server (or proxy) process created for this connection."""
+        with self.close_lock:
+            if self.write_lock.acquire(timeout=0.2):
+                try:
+                    with suppress(OSError, ValueError):
+                        self.process.stdin.close()
+                finally:
+                    self.write_lock.release()
+            elif self.process.poll() is None:
+                # A blocked pipe write must not prevent the owner from shutting down.
+                with suppress(ProcessLookupError):
+                    self.process.terminate()
+            try:
+                self.process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                with suppress(ProcessLookupError):
+                    self.process.kill()
+                self.process.wait()
+            self.reader.join(timeout=1)
+            # Release a caller waiting for an RPC or turn event even if a child
+            # of the app-server inherited its stdout pipe.
+            self.responses.put(None)
+            self.events.put(None)
 
     def read(self):
         pending_files = {}
@@ -150,9 +158,11 @@ class CodexConnection:
                     self.events.put(event)
                 elif "id" in message and not self.observer:
                     self.send({"id": message["id"], "error": {"code": -32601, "message": "Unsupported client request"}})
-        except (OSError, ValueError):
+        except (OSError, ValueError, RuntimeError):
             pass
         finally:
+            with suppress(OSError, ValueError):
+                self.process.stdout.close()
             self.responses.put(None)
             self.events.put(None)
 
@@ -172,42 +182,35 @@ class CodexConnection:
 
 
 @contextmanager
-def codex_app_server(exe: Path, *, stream=False, shared=False, cwd=None, diffs=False):
-    manifest = json.loads((Path(__file__).resolve().parents[3] / "plugin.json").read_text(encoding="utf-8"))
+def codex_app_server(exe: Path, *, stream=False, shared=False, cwd=None, diffs=False, opened=None):
+    manifest = MANIFEST
     args = ["proxy"] if shared else ["--listen", "stdio://"]
-    with subprocess.Popen(
+    process = subprocess.Popen(
         [str(exe), "app-server", *args], cwd=cwd,
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         text=True, encoding="utf-8", creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    ) as process:
-        client = CodexConnection(process, stream, shared, diffs)
-        reader = Thread(target=client.read, daemon=True)
-        reader.start()
-        try:
-            client.request("initialize", {
-                "clientInfo": {"name": manifest["name"], "version": manifest["version"]},
-                "capabilities": {"experimentalApi": True, "optOutNotificationMethods": [
-                    "item/commandExecution/outputDelta", "item/agentMessage/delta",
-                    "item/reasoning/textDelta", "item/reasoning/summaryTextDelta",
-                    "item/fileChange/outputDelta", "item/fileChange/patchUpdated",
-                    *([] if diffs else ["turn/diff/updated"]),
-                ]},
-            })
-            client.send({"method": "initialized"})
-            yield client
-        finally:
-            with client.write_lock, suppress(BrokenPipeError):
-                process.stdin.close()
-            try:
-                process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-            reader.join(timeout=1)
+    )
+    client = CodexConnection(process, stream, shared, diffs)
+    try:
+        if opened is not None:
+            opened(client)
+        client.request("initialize", {
+            "clientInfo": {"name": manifest["name"], "version": manifest["version"]},
+            "capabilities": {"experimentalApi": True, "optOutNotificationMethods": [
+                "item/commandExecution/outputDelta", "item/agentMessage/delta",
+                "item/reasoning/textDelta", "item/reasoning/summaryTextDelta",
+                "item/fileChange/outputDelta", "item/fileChange/patchUpdated",
+                *([] if diffs else ["turn/diff/updated"]),
+            ]},
+        })
+        client.send({"method": "initialized"})
+        yield client
+    finally:
+        client.close()
 
 
 def run_turn(exe, *, cwd, message, thread_id="", model="", reasoning="", sandbox="", approval_policy=None, client_review=False,
-             started, receive, interactive=True, diffs=False, additional_context=None):
+             started, receive, interactive=True, diffs=False, additional_context=None, opened=None):
     """Keep the connection that started the turn alive until its own completion."""
     params = {"cwd": str(cwd)} if cwd is not None else {}
     if model:
@@ -220,7 +223,7 @@ def run_turn(exe, *, cwd, message, thread_id="", model="", reasoning="", sandbox
         params["approvalPolicy"] = approval_policy
     elif not interactive:
         params["approvalPolicy"] = "never"  # Preserve codex exec's noninteractive policy.
-    with codex_app_server(exe, stream=True, cwd=cwd, diffs=diffs) as client:
+    with codex_app_server(exe, stream=True, cwd=cwd, diffs=diffs, opened=opened) as client:
         if thread_id:
             thread = client.request("thread/resume", {**params, "threadId": thread_id, "excludeTurns": True})["thread"]
             if thread["id"] != thread_id:

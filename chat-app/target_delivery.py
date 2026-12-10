@@ -1,14 +1,14 @@
 """Deliver queued Codex ChatOps messages inside the Antigravity sidecar's own session."""
 
-import errno
 import os
 import re
 import shutil
 import subprocess
-from contextlib import contextmanager
 from pathlib import Path
 from watchfiles import Change, watch
 from host_conversations import host_call
+from storage import exclusive_file, lock_held
+from task_records import chat_paths, task_path
 
 
 USER_DELIVERY_TITLE = "Codex ChatOps · 用户消息"
@@ -66,32 +66,6 @@ def slash_message_items(conversation_id, text):
     return items
 
 
-@contextmanager
-def exclusive_file(path: Path, *, blocking=True):
-    path.parent.mkdir(parents=True, exist_ok=True)
-    with path.open("a+b") as handle:
-        handle.seek(0)
-        if os.name == "nt":
-            import msvcrt
-            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK if blocking else msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(handle, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
-        yield  # Closing the handle also releases the lock if either process exits.
-
-
-def lock_held(path):
-    if path.is_file():
-        try:
-            with exclusive_file(path, blocking=False):
-                pass
-        except OSError as error:
-            if error.errno in {errno.EACCES, errno.EAGAIN}:
-                return True
-            raise
-    return False
-
-
 def sender_online(data_dir):
     return lock_held(data_dir / ".sender.lock")
 
@@ -143,11 +117,15 @@ def send_to_agent(command, conversation_id, title, text):
 
 
 def run_sender(data_dir, deliver_thread, config, enabled, conversations, handle_request, purge_missing):
+    if not enabled():
+        return
     if not os.environ.get("ANTIGRAVITY_LS_ADDRESS") or not os.environ.get("ANTIGRAVITY_CSRF_TOKEN"):
         raise RuntimeError("Start the codex-chatops/chat-sender sidecar from Antigravity.")
     command = agentapi_command()
     threads = (data_dir / "threads").resolve()
     threads.mkdir(parents=True, exist_ok=True)
+    tasks = task_path(data_dir, "").parent.resolve()
+    tasks.mkdir(parents=True, exist_ok=True)
     config = config.resolve()
     annotations = conversations.parent / "annotations"
     host_dirs = [p for p in (conversations, annotations) if p.is_dir()]
@@ -155,8 +133,14 @@ def run_sender(data_dir, deliver_thread, config, enabled, conversations, handle_
         # Register the OS watcher before the first backlog scan. Events that arrive
         # during the scan or an agentapi call will be in the next batch.
         startup = True
-        for changes in watch(threads, config.parent, *host_dirs, recursive=False, watch_filter=None,
+        for changes in watch(threads, tasks, config.parent, *host_dirs, recursive=False, watch_filter=None,
                              debounce=100, step=25, rust_timeout=500, yield_on_timeout=True):
+            # The host owns process startup. A disabled sender should exit
+            # normally even if the host has not stopped its process yet.
+            # Keep the existing per-delivery authorization check for races
+            # with an in-flight batch.
+            if not enabled():
+                return
             if not startup and not changes:
                 continue
             events = [(change, Path(name)) for change, name in changes]
@@ -170,7 +154,9 @@ def run_sender(data_dir, deliver_thread, config, enabled, conversations, handle_
                 os.utime(data_dir / ".sender.lock", None)
             paths.update(threads / (cid + ".json") for cid in annotation_ids)
             thread_paths = list(threads.iterdir()) if rescan else [p for p in paths if p.parent == threads]
-            histories = [p for p in thread_paths if p.suffix == ".json"]
+            histories = chat_paths(data_dir) if rescan else sorted({
+                threads / p.name for p in paths if p.parent in (threads, tasks) and p.suffix == ".json"
+            })
             requests = [p for p in thread_paths if p.suffix == ".conversation" and p.is_file()]
             if (rescan or native_changes or requests) and enabled():
                 if rescan:

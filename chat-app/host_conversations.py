@@ -78,7 +78,8 @@ def describe(item):
     return {"id": item["id"], "preview": annotations.get("title") or state.get("summary") or "新会话",
             "updated_at": state.get("updateTime") or meta.get("createTime", ""),
             "project_id": meta.get("projectId", ""),
-            "archived": bool(annotations.get("archived"))}
+            "archived": bool(annotations.get("archived")),
+            "working": state.get("runState") in ("RUN_STATE_RUNNING", "RUN_STATE_CANCELLING")}
 
 
 def get_conversation(conversation_id, *, timeout=4):
@@ -127,6 +128,19 @@ def manage(action, source):
             threads.extend(describe(c) for c in page.get("conversations", []))
             token = page.get("nextPageToken")
             if not token:
+                try:
+                    tasks = host_call("ListBackgroundTasks", {}, timeout=1).get("tasks", [])
+                except (OSError, ValueError):
+                    tasks = ()
+                running_ids = {
+                    task.get("conversationId")
+                    for task in tasks
+                    if isinstance(task, dict) and not _is_daemon_task(task) and task.get("conversationId")
+                }
+                if running_ids:
+                    for thread in threads:
+                        if thread["id"] in running_ids:
+                            thread["working"] = True
                 return threads
             if token in tokens:
                 raise ValueError("反重力会话列表分页无效。")

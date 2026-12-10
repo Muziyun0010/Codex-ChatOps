@@ -1,3 +1,6 @@
+import { createGpuCausticPipeline, projectGpuCaustic } from "./caustic-gpu.js";
+import { createInkFluidPipeline, drawInkFluid } from "./ink-fluid.js";
+
 const COMPOSER_TRAIL_NODES = 4;
 const COMPOSER_PULSE_COUNT = 7;
 const COMPOSER_RESIZE_PULSE = COMPOSER_PULSE_COUNT - 1;
@@ -54,11 +57,11 @@ void main() {
   float softRim = exp(-abs(d) * 0.42) * 0.22;
   float focus = u_box.w;
   float insideMask = 1.0 - smoothstep(-0.8, 0.8, d);
-  vec3 rimBase = mix(vec3(0.62, 0.78, 0.94), vec3(0.24, 0.36, 0.52), u_state.y);
-  float rimBaseAlpha = mix(0.20, 0.14, u_state.y);
+  vec3 rimBase = mix(vec3(0.62, 0.78, 0.94), vec3(0.18, 0.19, 0.18), u_state.y);
+  float rimBaseAlpha = mix(0.20, 0.16, u_state.y);
   if (u_state.z == 0.0 && u_state.w == 0.0 && focus == 0.0 && u_prism.w == 0.0) {
     float idleSheen = insideMask * mix(0.055, 0.09, u_state.y);
-    vec3 mistTint = mix(vec3(0.76, 0.88, 1.0), vec3(0.84, 0.90, 0.98), u_state.y);
+    vec3 mistTint = mix(vec3(0.76, 0.88, 1.0), vec3(0.96, 0.95, 0.92), u_state.y);
     float baseRim = (rim * 0.65 + softRim * 0.45) * rimBaseAlpha;
     vec4 idleColor = vec4(mistTint * idleSheen, idleSheen);
     gl_FragColor = vec4(rimBase * baseRim, baseRim) + (1.0 - baseRim) * idleColor;
@@ -122,6 +125,11 @@ void main() {
   spectrum = mix(spectrum, violet, smoothstep(0.46, 0.84, dispersion));
   spectrum = mix(spectrum, magenta, 0.28 * smoothstep(0.78, 0.99, dispersion));
   spectrum = mix(spectrum, cyan, 0.24 * waveCrest);
+  vec3 inkSpectrum = mix(vec3(0.12, 0.13, 0.13), vec3(0.13, 0.44, 0.48), smoothstep(0.15, 0.50, dispersion));
+  inkSpectrum = mix(inkSpectrum, vec3(0.38, 0.37, 0.34), smoothstep(0.46, 0.84, dispersion));
+  inkSpectrum = mix(inkSpectrum, vec3(0.78, 0.33, 0.18), 0.24 * smoothstep(0.78, 0.99, dispersion));
+  inkSpectrum = mix(inkSpectrum, vec3(0.13, 0.44, 0.48), 0.20 * waveCrest);
+  spectrum = mix(spectrum, inkSpectrum, u_state.y);
 
   float lobe = smoothstep(-0.66, 0.94, sweep * 0.74 + silk * 0.26);
   float aurora = max(focus * (0.12 + 0.73 * lobe), u_prism.w * (0.09 + 0.59 * lobe));
@@ -129,7 +137,9 @@ void main() {
   float crest = smoothstep(0.27, 0.80, activity);
   float rimAlpha = rim * min(1.0, mix(rimBaseAlpha, 0.98, activity) + 0.30 * crest);
   vec3 rimColor = mix(rimBase, spectrum, smoothstep(0.0, 0.31, activity));
-  rimColor = mix(rimColor, mix(ice, vec3(1.0), crest), crest);
+  vec3 crestLight = mix(ice, vec3(0.96, 0.95, 0.92), u_state.y);
+  vec3 crestPeak = mix(vec3(1.0), vec3(0.14, 0.15, 0.14), u_state.y);
+  rimColor = mix(rimColor, mix(crestLight, crestPeak, crest), crest);
 
   float halo = exp(-max(0.0, d) * 0.23) * (1.0 - smoothstep(6.5, 12.0, d)) * smoothstep(-1.4, 0.1, d);
   float centerFade = 1.0 - smoothstep(u_box.y * 0.72, u_box.y, depth);
@@ -139,8 +149,8 @@ void main() {
   float troughShade = 1.0 - 0.24 * waveTrough;
   float innerAlpha = inside * min(0.18, (0.075 * guided + 0.16 * ribbon) * troughShade + 0.055 * waveCrest);
   float haloAlpha = activity * halo * 0.34;
-  vec3 haloColor = mix(spectrum, ice, 0.52 * crest + 0.12 * waveCrest);
-  vec3 innerColor = mix(vec3(0.12, 0.25, 0.43), spectrum, 0.36 + 0.12 * waveCrest);
+  vec3 haloColor = mix(spectrum, mix(ice, vec3(0.22, 0.24, 0.24), u_state.y), 0.52 * crest + 0.12 * waveCrest);
+  vec3 innerColor = mix(mix(vec3(0.12, 0.25, 0.43), vec3(0.22, 0.24, 0.23), u_state.y), spectrum, 0.36 + 0.12 * waveCrest);
   vec4 glow = vec4(haloColor * haloAlpha + innerColor * innerAlpha, haloAlpha + innerAlpha);
   if (inside > 0.0) {
     // Shift the reflected contour in the mirror plane, below the stationary surface rim.
@@ -152,7 +162,11 @@ void main() {
     float reflectedBand = 1.0 - smoothstep(0.0, 5.2, abs(deepDistance + 6.0));
     float mirrorAlpha = inside * mix(1.0, 0.55, u_state.y) * 0.095 * reflectedBand
       * max(0.55 * focus, activity) * mix(0.56, 1.0, lobe) * troughShade;
-    vec3 mirrorColor = mix(vec3(0.15, 0.29, 0.52), vec3(0.33, 0.62, 0.73), lobe);
+    vec3 mirrorColor = mix(
+      mix(vec3(0.15, 0.29, 0.52), vec3(0.24, 0.25, 0.24), u_state.y),
+      mix(vec3(0.33, 0.62, 0.73), vec3(0.16, 0.45, 0.49), u_state.y),
+      lobe
+    );
 
     // Sharpen existing tilted crests in the flat plane, with no edge-normal lighting.
     float glint = max(0.0, silk);
@@ -163,7 +177,7 @@ void main() {
     float glintAlpha = inside * mix(1.0, 0.65, u_state.y)
       * 0.078 * glint * glintEnvelope * max(activity, 0.62 * focus) * troughShade;
     vec4 mirror = vec4(mirrorColor * mirrorAlpha, mirrorAlpha);
-    vec4 sheen = vec4(ice * glintAlpha, glintAlpha);
+    vec4 sheen = vec4(mix(ice, vec3(0.96, 0.95, 0.92), u_state.y) * glintAlpha, glintAlpha);
     glow = sheen + (1.0 - glintAlpha) * (mirror + (1.0 - mirrorAlpha) * glow);
     glow *= 0.24 / max(0.24, glow.a);
   }
@@ -184,9 +198,9 @@ void main() {
     * smoothstep(0.02, 0.16, focus);
   float bleedHalo = max(0.0, washFill - coreFill);
   float idleSheen = insideMask * mix(0.055, 0.09, u_state.y) * (1.0 - clamp(washFill * 0.85, 0.0, 1.0));
-  vec3 mistTint = mix(vec3(0.76, 0.88, 1.0), vec3(0.84, 0.90, 0.98), u_state.y);
-  vec3 washGround = mix(vec3(0.045, 0.082, 0.148), vec3(0.86, 0.92, 0.99), u_state.y);
-  vec3 deepGround = mix(vec3(0.016, 0.022, 0.040), vec3(0.988, 0.996, 1.0), u_state.y);
+  vec3 mistTint = mix(vec3(0.76, 0.88, 1.0), vec3(0.96, 0.97, 0.98), u_state.y);
+  vec3 washGround = mix(vec3(0.045, 0.082, 0.148), vec3(0.76, 0.78, 0.80), u_state.y);
+  vec3 deepGround = mix(vec3(0.016, 0.022, 0.040), vec3(0.985, 0.988, 0.990), u_state.y);
   float washAlpha = bleedHalo * mix(0.62, 0.48, u_state.y);
   float coreAlpha = coreFill * mix(0.95, 0.94, u_state.y);
   vec4 inkLayer = vec4(
@@ -198,7 +212,7 @@ void main() {
 }
 `;
 
-function prepareFullscreenProgram(gl, fragmentSource) {
+function prepareFullscreenProgram(gl, fragmentSource, webgl2 = false) {
   function compile(type, source) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, source);
@@ -211,8 +225,8 @@ function prepareFullscreenProgram(gl, fragmentSource) {
     return shader;
   }
 
-  const vertex = compile(gl.VERTEX_SHADER, `
-    attribute vec2 a_position;
+  const vertex = compile(gl.VERTEX_SHADER, (webgl2 ? "#version 300 es\n" : "") + `
+    ${webgl2 ? "in" : "attribute"} vec2 a_position;
     void main() {
       gl_Position = vec4(a_position, 0.0, 1.0);
     }
@@ -224,6 +238,7 @@ function prepareFullscreenProgram(gl, fragmentSource) {
     program = gl.createProgram();
     gl.attachShader(program, vertex);
     gl.attachShader(program, fragment);
+    gl.bindAttribLocation(program, 0, "a_position");
     gl.linkProgram(program);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
       const message = gl.getProgramInfoLog(program);
@@ -614,6 +629,9 @@ function traceRoundedRect(ctx, x, y, w, h, r) {
 }
 
 const FLUID_PERIM_STEPS = 128; // power of two for repeating the rim texture in WebGL 1
+const SURGE_LAUNCH_DURATION = 0.32;
+const SURGE_EDGE_LAG = 0.42;
+const oceanWaveSpeed = height => Math.max(270, Math.min(540, height * 0.90)) * 1.10;
 const CAUSTIC_REFERENCE_WIDTH = 474;
 const CAUSTIC_REFERENCE_HEIGHT = 356;
 const CAUSTIC_SOFT_DEPTH = 288;
@@ -676,9 +694,9 @@ function createPlanktonHaloSprite(dark) {
         continue;
       }
       const lum = Math.exp(-r * r * 6.4) * (1 - smoothstep(0.66, 1.0, r));
-      data[idx] = dark ? 122 : 24;
-      data[idx + 1] = dark ? 224 : 118;
-      data[idx + 2] = dark ? 255 : 206;
+      data[idx] = dark ? 122 : 14;
+      data[idx + 1] = dark ? 224 : 43;
+      data[idx + 2] = dark ? 255 : 48;
       data[idx + 3] = Math.round(lum * 255);
     }
   }
@@ -730,26 +748,56 @@ void main() {
   float brightFalloff = pow(1.0 - smoothstep(0.0, fineDepth, floorDistance), 0.82);
 
   float lightTheme = u_meta.w;
-  float washAlpha = poolLight * (mix(0.18, 0.21, lightTheme) + 0.023 * sideScatter);
-  float glowAlpha = poolLight * pattern * (mix(0.20, 0.21, lightTheme) + 0.023 * sideScatter);
-  float coreAlpha = light * brightFalloff * focusedLight
-    * (1.0 - 0.13 * sideScatter) * mix(0.66, 0.56, lightTheme);
+  if (lightTheme < 0.5) {
+    float washAlpha = poolLight * (0.18 + 0.023 * sideScatter);
+    float glowAlpha = poolLight * pattern * (0.20 + 0.023 * sideScatter);
+    float coreAlpha = light * brightFalloff * focusedLight
+      * (1.0 - 0.13 * sideScatter) * 0.66;
 
-  // Nearby folds tint the scattered light; the strongest focus approaches white.
-  float scatterHue = smoothstep(-0.34, 0.34, first - second);
-  float washHue = 0.36 * softFalloff + 0.34 * scatterHue + 0.067 * sideScatter;
-  vec3 washDark = mix(vec3(0.045, 0.28, 0.54), vec3(0.032, 0.46, 0.61), washHue);
-  vec3 washLight = mix(vec3(0.25, 0.47, 0.77), vec3(0.13, 0.63, 0.70), washHue);
-  vec3 glowDark = mix(vec3(0.18, 0.50, 0.88), vec3(0.10, 0.77, 0.78), scatterHue);
-  vec3 glowLight = mix(vec3(0.34, 0.52, 0.84), vec3(0.18, 0.69, 0.72), scatterHue);
-  float tint = flux.y / max(0.001, irradiance);
-  vec3 coreDark = mix(mix(vec3(0.44, 0.89, 0.93), vec3(0.54, 0.76, 0.99), tint), vec3(0.90, 0.98, 1.0), focus);
-  vec3 coreLight = mix(mix(vec3(0.58, 0.88, 0.89), vec3(0.73, 0.85, 0.99), tint), vec3(0.98, 1.0, 0.99), focus);
-  vec3 washColor = mix(washDark, washLight, lightTheme);
-  vec3 glowColor = mix(glowDark, glowLight, lightTheme);
-  vec3 coreColor = mix(coreDark, coreLight, lightTheme);
-  vec4 diffuse = vec4(washColor * washAlpha + glowColor * glowAlpha, washAlpha + glowAlpha);
-  gl_FragColor = vec4(coreColor * coreAlpha, coreAlpha) + diffuse * (1.0 - coreAlpha);
+    // Nearby folds tint the scattered light; the strongest focus approaches white.
+    float scatterHue = smoothstep(-0.34, 0.34, first - second);
+    float washHue = 0.36 * softFalloff + 0.34 * scatterHue + 0.067 * sideScatter;
+    vec3 washDark = mix(vec3(0.045, 0.28, 0.54), vec3(0.032, 0.46, 0.61), washHue);
+    vec3 glowDark = mix(vec3(0.18, 0.50, 0.88), vec3(0.10, 0.77, 0.78), scatterHue);
+    float tint = flux.y / max(0.001, irradiance);
+    vec3 coreDark = mix(mix(vec3(0.44, 0.89, 0.93), vec3(0.54, 0.76, 0.99), tint), vec3(0.90, 0.98, 1.0), focus);
+    vec4 diffuse = vec4(washDark * washAlpha + glowDark * glowAlpha, washAlpha + glowAlpha);
+    gl_FragColor = vec4(coreDark * coreAlpha, coreAlpha) + diffuse * (1.0 - coreAlpha);
+  } else {
+    // Low-frequency ink body, independent of the fine projected light.
+    float phase = u_meta.z * 0.42;
+    vec2 q = vec2(uv.x * 5.2, floorDistance * 0.018);
+    float bend = sin(q.y * 0.72 + phase * 0.60);
+    float fold = sin(q.x + bend * 0.82 - phase) * cos(q.y + 0.54 * sin(q.x - phase * 0.53));
+    float washBody = smoothstep(-0.82, 0.85, fold);
+    float inkFalloff = pow(softFalloff, mix(1.55, 0.82, washBody));
+    vec3 inkColor = mix(vec3(0.20, 0.235, 0.25), vec3(0.36, 0.385, 0.40),
+      0.28 * washBody + 0.50 * (1.0 - softFalloff));
+    float inkAlpha = light * inkFalloff * (0.36 + 0.13 * softFalloff
+      + 0.10 * washBody + 0.025 * sideScatter);
+    vec4 ink = vec4(inkColor * inkAlpha, inkAlpha);
+
+    // Broad reflected light and its small, sharper focal peak share the
+    // same moving ray field. A compact filter integrates nearby returns.
+    vec2 sampleUV = vec2(uv.x, floorDistance / u_meta.y);
+    vec2 reach = vec2(6.0 / referenceWidth, 6.0 / u_meta.y);
+    vec2 broadFlux = floorLight.ra * 0.28;
+    broadFlux += texture2D(u_floorLight, sampleUV + reach * vec2(-1.0,-1.0)).ra * 0.18;
+    broadFlux += texture2D(u_floorLight, sampleUV + reach * vec2(1.0,-1.0)).ra * 0.18;
+    broadFlux += texture2D(u_floorLight, sampleUV + reach * vec2(-1.0,1.0)).ra * 0.18;
+    broadFlux += texture2D(u_floorLight, sampleUV + reach * vec2(1.0,1.0)).ra * 0.18;
+    float broadReturn = 1.0 - exp(-2.8 * (broadFlux.x + broadFlux.y));
+    float tint = flux.y / max(0.001, irradiance);
+    float scatterHue = smoothstep(-0.34, 0.34, first - second);
+    vec3 scatterLight = mix(vec3(0.91, 0.955, 0.98), vec3(0.995, 0.976, 0.94), scatterHue);
+    vec3 coreLight = mix(mix(vec3(0.975, 0.99, 1.0), vec3(1.0, 0.985, 0.95), tint),
+      vec3(1.0), focus);
+    float scatterAlpha = poolLight * (0.32 * smoothstep(0.04, 0.72, pattern)
+      + 0.48 * broadReturn);
+    float coreAlpha = light * brightFalloff * focusedLight * 0.28;
+    vec4 diffuse = vec4(scatterLight * scatterAlpha, scatterAlpha) + ink * (1.0 - scatterAlpha);
+    gl_FragColor = vec4(coreLight * coreAlpha, coreAlpha) + diffuse * (1.0 - coreAlpha);
+  }
 }
 `;
 
@@ -806,7 +854,7 @@ function sampleCausticProfile(x, y, phase, out) {
   out.irradiance = strand * (0.30 + 0.38 * smoothstep(0.18, 0.98, focus * 0.52));
 }
 
-function createCausticLightMap(rows) {
+function createCausticLightMap(rows, cpuWaves = true) {
   const cols = Math.ceil(CAUSTIC_REFERENCE_WIDTH / CAUSTIC_RAY_STEP);
   const stepX = CAUSTIC_REFERENCE_WIDTH / cols;
   const rayCols = cols + 2 * CAUSTIC_RAY_MARGIN;
@@ -845,7 +893,7 @@ function createCausticLightMap(rows) {
       }
     }
   }
-  const waves = CAUSTIC_RIPPLES.map(([kx, ky, amplitude, phase]) => {
+  const waves = cpuWaves ? CAUSTIC_RIPPLES.map(([kx, ky, amplitude, phase]) => {
     const sine = new Float32Array(rayCols * rayRows);
     const cosine = new Float32Array(sine.length);
     for (let row = 0; row < rayRows; row++) {
@@ -859,7 +907,7 @@ function createCausticLightMap(rows) {
     }
     const frequency = 1.62 * Math.sqrt(Math.hypot(kx, ky) / 0.10);
     return { sine, cosine, kx, ky, x: -kx * amplitude, y: -ky * amplitude, frequency, sinWeight: 0, cosWeight: 0 };
-  });
+  }) : [];
   return {
     rows, cols, stepX, rayCols, rayRows, waves, lights, pixels,
     hits: new Float32Array((cols + 2 * CAUSTIC_FILTER_MARGIN) * (rows + 2 * CAUSTIC_FILTER_MARGIN)),
@@ -956,8 +1004,8 @@ void main() {
     gl_FragColor = vec4(outRgb, clamp(luma * 0.86, 0.0, 1.0));
   } else {
     float lightMag = (rim * 0.72 + guided * 0.65 + glint * 0.55) * fade;
-    vec3 lightCol = mix(vec3(0.16, 0.48, 0.84), vec3(0.42, 0.44, 0.86), 0.35 * smoothstep(0.46, 0.84, dispersion));
-    float alpha = clamp(lightMag * 0.72, 0.0, 0.56);
+    vec3 lightCol = mix(vec3(0.14, 0.16, 0.18), vec3(0.20, 0.34, 0.37), 0.28 * smoothstep(0.38, 0.84, dispersion));
+    float alpha = clamp(lightMag * 1.02, 0.0, 0.68);
     gl_FragColor = vec4(lightCol * alpha, alpha);
   }
 }
@@ -991,10 +1039,7 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
   const edgeGl = isWorking && edgeCanvas?.getContext?.("webgl", {
     alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true,
   });
-  const causticCanvas = isWorking && typeof document !== "undefined" ? document.createElement?.("canvas") : null;
-  const causticGl = causticCanvas?.getContext?.("webgl", {
-    alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true,
-  });
+  let causticCanvas, causticGl, causticDark, causticGpu = false, causticUnavailable = false;
   const planktonHaloDark = createPlanktonHaloSprite(true);
   const planktonHaloLight = createPlanktonHaloSprite(false);
   const listeners = new AbortController();
@@ -1004,6 +1049,14 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
 
   let edgePipeline;
   let causticPipeline;
+  const causticOptions = {
+    alpha: true, antialias: false, depth: false, stencil: false, premultipliedAlpha: true,
+  };
+  const causticConfig = {
+    referenceWidth: CAUSTIC_REFERENCE_WIDTH, poolDepth: CAUSTIC_POOL_DEPTH,
+    eta: AIR_TO_WATER, step: CAUSTIC_RAY_STEP, margin: CAUSTIC_FILTER_MARGIN,
+    rayMargin: CAUSTIC_RAY_MARGIN, ripples: CAUSTIC_RIPPLES,
+  };
   let fieldRect;
   let width = 0;
   let height = 0;
@@ -1066,19 +1119,42 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
 
   const covered = () => panelCovered(thread);
 
+  // A resize changes the sampling lattice, not the water's state. Carry
+  // both the displacement and its velocity into the new lattice.
+  function resampleGrid(source, oldCols, oldRows, cols, rows) {
+    const result = new Float32Array(cols * rows);
+    if (!source || !oldCols || !oldRows) return result;
+    for (let row = 0; row < rows; row++) {
+      const y = row * (oldRows - 1) / Math.max(1, rows - 1);
+      const y0 = Math.floor(y);
+      const y1 = Math.min(oldRows - 1, y0 + 1);
+      const fy = y - y0;
+      for (let col = 0; col < cols; col++) {
+        const x = col * (oldCols - 1) / Math.max(1, cols - 1);
+        const x0 = Math.floor(x);
+        const x1 = Math.min(oldCols - 1, x0 + 1);
+        const fx = x - x0;
+        const a = source[y0 * oldCols + x0] * (1 - fx) + source[y0 * oldCols + x1] * fx;
+        const b = source[y1 * oldCols + x0] * (1 - fx) + source[y1 * oldCols + x1] * fx;
+        result[row * cols + col] = a * (1 - fy) + b * fy;
+      }
+    }
+    return result;
+  }
+
   function ensureDotGrid() {
     if (!width || !height) return;
     const cols = Math.max(4, Math.ceil(width / 24) + 2);
     const rows = Math.max(4, Math.ceil(height / 24) + 2);
     if (cols === gridCols && rows === gridRows) return;
+    dotEnergy = resampleGrid(dotEnergy, gridCols, gridRows, cols, rows);
+    dotOx = resampleGrid(dotOx, gridCols, gridRows, cols, rows);
+    dotOy = resampleGrid(dotOy, gridCols, gridRows, cols, rows);
+    dotVx = resampleGrid(dotVx, gridCols, gridRows, cols, rows);
+    dotVy = resampleGrid(dotVy, gridCols, gridRows, cols, rows);
     gridCols = cols;
     gridRows = rows;
     const n = cols * rows;
-    dotEnergy = new Float32Array(n);
-    dotOx = new Float32Array(n);
-    dotOy = new Float32Array(n);
-    dotVx = new Float32Array(n);
-    dotVy = new Float32Array(n);
     cacheGx = new Float32Array(n);
     cacheGy = new Float32Array(n);
     cachePulse = new Float32Array(n);
@@ -1091,10 +1167,10 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
     const cols = Math.max(10, Math.min(40, Math.ceil(width / 22) + 2));
     const rows = Math.max(12, Math.min(56, Math.ceil(height / 22) + 2));
     if (cols === fCols && rows === fRows && hCurr) return;
+    hCurr = resampleGrid(hCurr, fCols, fRows, cols, rows);
+    hVel = resampleGrid(hVel, fCols, fRows, cols, rows);
     fCols = cols;
     fRows = rows;
-    hCurr = new Float32Array(cols * rows);
-    hVel = new Float32Array(cols * rows);
     hNext = new Float32Array(cols * rows);
   }
 
@@ -1190,21 +1266,24 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
     const subDt = dt / steps;
     const cols = fCols;
     const rows = fRows;
-    const speed = Math.max(270, Math.min(540, height * 0.90));
+    const speed = oceanWaveSpeed(height);
     const horizontal = (speed / Math.max(8, width / (cols - 1))) ** 2;
     const vertical = (speed / Math.max(8, height / (rows - 1))) ** 2;
     const diagonalWeight = 0.20 * Math.min(horizontal, vertical);
     const horizontalWeight = horizontal - 2 * diagonalWeight;
     const verticalWeight = vertical - 2 * diagonalWeight;
-    const launchDur = 0.32;
-    const maxLag = 0.42;
+    const launchDur = SURGE_LAUNCH_DURATION;
+    const maxLag = SURGE_EDGE_LAG;
     const perimeterScale = FLUID_PERIM_STEPS / (2 * Math.max(1, width + height));
     const perimShift = Math.max(FLUID_PERIM_STEPS / 6, speed * 0.84 * perimeterScale) * subDt;
     const wholeShift = Math.floor(perimShift);
     const fractionalShift = perimShift - wholeShift;
     const flowDecay = Math.exp(-(working ? 0.82 : 3.4) * subDt);
-    const damp = Math.exp(-(working ? 0.52 : 4.5) * subDt);
-    const heightDrain = Math.exp(-(working ? 0.16 : 3.4) * subDt);
+    // Preserve attenuation over the original travel distance without
+    // changing the wave grid, speed, source profile or reflection.
+    const attenuation = Math.min(1, speed / Math.max(1, height) / 0.90);
+    const damp = Math.exp(-(working ? 0.52 * attenuation : 4.5) * subDt);
+    const heightDrain = Math.exp(-(working ? 0.16 * attenuation : 3.4) * subDt);
     const wallLoss = Math.exp(-1.1 * subDt);
     const launchEnergy = working ? Math.min(1, workEnergy * 1.8) : workEnergy;
     const rimGain = 16.0 * subDt * workEnergy;
@@ -1235,7 +1314,7 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
               const trail = d - 1.8;
               const trough = Math.exp(-trail * trail * 0.62);
               const idx = row * cols + col;
-              hVel[idx] += (crest - 0.68 * trough) * env * 142.0 * subDt;
+              hVel[idx] += (crest - 0.68 * trough) * env * 166.0 * subDt;
             }
           }
         }
@@ -1375,7 +1454,26 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
     const fade = Math.min(1, workEnergy * 1.15 + edgeEnergy * 0.72);
     edgeGl.uniform4f(edgePipeline.res, width, height, fbW, fbH);
     edgeGl.uniform4f(edgePipeline.meta, workEnergy, t, fade, dark ? 0 : 1);
-    edgeGl.drawArrays(edgeGl.TRIANGLES, 0, 3);
+    // The shader is identically transparent beyond its 26 CSS px rim.
+    // Scissor the four non-overlapping strips instead of shading the panel.
+    const rimX = Math.ceil(26 * fbW / width) + 1;
+    const rimY = Math.ceil(26 * fbH / height) + 1;
+    if (fbW > rimX * 2 && fbH > rimY * 2) {
+      edgeGl.clearColor(0, 0, 0, 0);
+      edgeGl.clear(edgeGl.COLOR_BUFFER_BIT);
+      edgeGl.enable(edgeGl.SCISSOR_TEST);
+      edgeGl.scissor(0, 0, fbW, rimY);
+      edgeGl.drawArrays(edgeGl.TRIANGLES, 0, 3);
+      edgeGl.scissor(0, fbH - rimY, fbW, rimY);
+      edgeGl.drawArrays(edgeGl.TRIANGLES, 0, 3);
+      edgeGl.scissor(0, rimY, rimX, fbH - rimY * 2);
+      edgeGl.drawArrays(edgeGl.TRIANGLES, 0, 3);
+      edgeGl.scissor(fbW - rimX, rimY, rimX, fbH - rimY * 2);
+      edgeGl.drawArrays(edgeGl.TRIANGLES, 0, 3);
+      edgeGl.disable(edgeGl.SCISSOR_TEST);
+    } else {
+      edgeGl.drawArrays(edgeGl.TRIANGLES, 0, 3);
+    }
     edgePainted = true;
   }
 
@@ -1449,11 +1547,95 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
     }
   }
 
-  function drawCaustics(dark) {
-    if (workEnergy <= 0.004) return;
+  function releaseCaustic() {
+    const old = causticGl;
+    causticCanvas?.remove();
+    causticCanvas = causticGl = causticPipeline = undefined;
+    try { old?.getExtension("WEBGL_lose_context")?.loseContext(); } catch {}
+  }
 
-    if (causticGl && !causticGl.isContextLost?.() && causticCanvas && hCurr && fCols > 1 && fRows > 1) {
-      if (!causticPipeline) causticPipeline = createCausticPipeline(causticGl);
+  function ensureCaustic(dark, forceCpu = false) {
+    if (causticUnavailable || !isWorking) return;
+    if (causticCanvas && causticGl?.isContextLost?.()) return;
+    if (!causticCanvas) {
+      for (const gpu of dark ? (forceCpu ? [false] : [true, false]) : [true]) {
+        const canvas = document.createElement("canvas");
+        const gl = canvas.getContext(gpu ? "webgl2" : "webgl", causticOptions);
+        if (!gl) continue;
+        let pipe;
+        try {
+          pipe = !dark ? createInkFluidPipeline(gl)
+            : gpu ? createGpuCausticPipeline(gl, causticFragment, causticConfig) : createCausticPipeline(gl);
+        } catch (error) { console.warn("Caustic pipeline unavailable.", error); }
+        if (!pipe) {
+          gl.getExtension("WEBGL_lose_context")?.loseContext();
+          continue;
+        }
+        causticCanvas = canvas; causticGl = gl; causticGpu = gpu; causticPipeline = pipe;
+        canvas.className = "thread-field thread-caustic";
+        canvas.dataset.projection = dark ? (gpu ? "gpu" : "cpu") : "ink-fluid";
+        canvas.setAttribute("aria-hidden", "true");
+        canvas.style.display = "none";
+        threadDepth.insertBefore(canvas, threadField);
+        canvas.addEventListener("webglcontextlost", event => {
+          event.preventDefault();
+          if (canvas !== causticCanvas) return;
+          causticPipeline = undefined;
+          canvas.style.display = "none";
+        }, { signal });
+        canvas.addEventListener("webglcontextrestored", poke, { signal });
+        break;
+      }
+      if (!causticCanvas) causticUnavailable = true;
+    } else if (!causticPipeline && causticGl) {
+      try {
+        causticPipeline = !dark ? createInkFluidPipeline(causticGl) : causticGpu
+          ? createGpuCausticPipeline(causticGl, causticFragment, causticConfig)
+          : createCausticPipeline(causticGl);
+      } catch {}
+      if (!causticPipeline) {
+        releaseCaustic();
+        if (dark) ensureCaustic(dark, true);
+        else causticUnavailable = true;
+      }
+    }
+  }
+
+  function hideCaustic() {
+    if (causticCanvas && causticCanvas.style.display !== "none") causticCanvas.style.display = "none";
+  }
+
+  function drawCaustics(dark, dt, working) {
+    if (causticDark !== dark) {
+      releaseCaustic();
+      causticUnavailable = false;
+      causticDark = dark;
+    }
+    if (workEnergy <= 0.004) {
+      hideCaustic();
+      if (!dark && causticPipeline) causticPipeline.reset = true;
+      return;
+    }
+    ensureCaustic(dark);
+
+    if (!dark && causticGl && !causticGl.isContextLost?.() && causticPipeline) {
+      try {
+        resizeEffectCanvas(causticCanvas, causticGl, causticPipeline.viewportLimit, 1.5);
+        // Ink is a transported material, not floor light: its domain is
+        // the full panel, with no intermediate horizontal boundary.
+        drawInkFluid(causticGl, causticPipeline, width, height, height, dt, workEnergy, working,
+          hCurr, hVel, fCols, fRows, surgeActive ? surgeAge : sinceSurge,
+          oceanWaveSpeed(height), SURGE_LAUNCH_DURATION, SURGE_EDGE_LAG);
+        if (causticCanvas.style.display === "none") causticCanvas.style.display = "";
+        return;
+      } catch (error) {
+        console.warn("Ink fluid unavailable.", error);
+        releaseCaustic();
+        causticUnavailable = true;
+      }
+    }
+
+    if (dark && causticGl && !causticGl.isContextLost?.() && causticPipeline && hCurr && fCols > 1 && fRows > 1) {
       const { program, texture, res, meta, viewportLimit } = causticPipeline;
       resizeEffectCanvas(causticCanvas, causticGl, viewportLimit, 1.5);
       const fbW = causticGl.drawingBufferWidth;
@@ -1463,40 +1645,56 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
         const visibleDepth = Math.min(CAUSTIC_SOFT_DEPTH + CAUSTIC_SIDE_DEPTH, panelDepth * (CAUSTIC_SOFT_FRACTION + 0.05));
         const rows = Math.ceil(visibleDepth / CAUSTIC_RAY_STEP);
         const resized = causticPipeline.map?.rows !== rows;
-        if (resized) causticPipeline.map = createCausticLightMap(rows);
+        if (resized) causticPipeline.map = createCausticLightMap(rows, !causticGpu);
         const map = causticPipeline.map;
-        projectCausticLight(map);
+        if (causticGpu) {
+          try {
+            projectGpuCaustic(causticGl, causticPipeline, map, hCurr, fCols, fRows, width, height, workClock);
+            if (resized && causticGl.getError() !== causticGl.NO_ERROR) throw Error("GPU caustic projection failed");
+          } catch (error) {
+            console.warn("Falling back to CPU caustic projection.", error);
+            releaseCaustic();
+            ensureCaustic(dark, true);
+            return drawCaustics(dark, dt, working);
+          }
+        } else {
+          projectCausticLight(map);
+        }
 
         const format = causticGl.RGBA;
         causticGl.useProgram(program);
         causticGl.activeTexture(causticGl.TEXTURE0);
         causticGl.bindTexture(causticGl.TEXTURE_2D, texture);
-        if (resized) {
+        if (!causticGpu && resized) {
           causticGl.texImage2D(causticGl.TEXTURE_2D, 0, format, map.cols, map.rows, 0,
             format, causticGl.UNSIGNED_BYTE, map.pixels);
-        } else {
+        } else if (!causticGpu) {
           causticGl.texSubImage2D(causticGl.TEXTURE_2D, 0, 0, 0, map.cols, map.rows,
             format, causticGl.UNSIGNED_BYTE, map.pixels);
         }
 
+        causticGl.viewport(0, 0, fbW, fbH);
         causticGl.clearColor(0, 0, 0, 0);
         causticGl.clear(causticGl.COLOR_BUFFER_BIT);
         causticGl.uniform4f(res, width, height, fbW, fbH);
         causticGl.uniform4f(meta, workEnergy, map.rows * CAUSTIC_RAY_STEP, wakeClock, dark ? 0 : 1);
+        // Above this bound the original soft-depth mask is exactly zero.
+        causticGl.enable(causticGl.SCISSOR_TEST);
+        causticGl.scissor(0, 0, fbW, Math.min(fbH, Math.ceil(fbH * visibleDepth / panelDepth) + 1));
         causticGl.drawArrays(causticGl.TRIANGLES, 0, 3);
-        if (ctx.drawImage) {
-          ctx.drawImage(causticCanvas, 0, 0, width, height);
-          return;
-        }
+        causticGl.disable(causticGl.SCISSOR_TEST);
+        if (causticCanvas.style.display === "none") causticCanvas.style.display = "";
+        return;
       }
     }
 
+    hideCaustic();
     if (ctx.createLinearGradient) {
       const glowDepth = Math.min(CAUSTIC_SOFT_DEPTH * width / CAUSTIC_REFERENCE_WIDTH, height * CAUSTIC_SOFT_FRACTION);
       const glowTop = height - glowDepth;
       const grad = ctx.createLinearGradient(0, glowTop, 0, height);
-      const color = dark ? "16, 94, 148" : "48, 138, 178";
-      const alpha = workEnergy * (dark ? 0.23 : 0.20);
+      const color = dark ? "16, 94, 148" : "78, 85, 89";
+      const alpha = workEnergy * (dark ? 0.23 : 0.46);
       grad.addColorStop(0, `rgba(${color}, 0)`);
       grad.addColorStop(0.5, `rgba(${color}, ${(alpha * 0.43).toFixed(3)})`);
       grad.addColorStop(1, `rgba(${color}, ${alpha.toFixed(3)})`);
@@ -1530,6 +1728,7 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
     frame = lastTime = undefined;
     pendingRipples.length = 0;
     clearEdge();
+    hideCaustic();
   }
 
   function disturbFromElement(element, sender = "assistant", strength = 1) {
@@ -1626,8 +1825,8 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
         const h = (r.hh + expand) * 2;
         traceRoundedRect(ctx, r.x - r.hw - expand, r.y - r.hh - expand, w, h, r.cr + expand * 0.55);
         ctx.strokeStyle = r.hue === "user"
-          ? (dark ? `rgba(146, 178, 255, ${alpha.toFixed(3)})` : `rgba(74, 118, 232, ${alpha.toFixed(3)})`)
-          : (dark ? `rgba(146, 224, 255, ${alpha.toFixed(3)})` : `rgba(38, 134, 196, ${alpha.toFixed(3)})`);
+          ? (dark ? `rgba(146, 178, 255, ${alpha.toFixed(3)})` : `rgba(26, 28, 26, ${alpha.toFixed(3)})`)
+          : (dark ? `rgba(146, 224, 255, ${alpha.toFixed(3)})` : `rgba(31, 111, 122, ${alpha.toFixed(3)})`);
         ctx.lineWidth = 0.85 + 0.18 * s;
         ctx.stroke();
       }
@@ -1645,57 +1844,55 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
     const fluidActive = Math.max(workEnergy, Math.min(1, fluidEnergy * 1.1));
     const useFluid = fluidActive > 0.005 && Boolean(hCurr);
 
-    // Pool-floor light is drawn beneath the dots.
-    drawCaustics(dark);
+    // Projected light (dark) or transported pigment (light) beneath the dots.
+    drawCaustics(dark, dt, working);
 
-    // Deep abyssal sunken plane (0.09x scroll speed): quiet resting crosshairs dimly lit beneath waves
-    ctx.strokeStyle = dark ? "rgba(170, 194, 232, 0.055)" : "rgba(36, 72, 128, 0.06)";
-    ctx.lineWidth = 0.75;
-    const deepShiftX = pageShiftX * -2.2;
-    const deepShiftY = pageShiftY * -2.2;
-    ctx.beginPath();
-    for (let dy = -deepScrollShift + 36; dy < height + deepSpacing; dy += deepSpacing) {
-      for (let dx = 36; dx < width + deepSpacing; dx += deepSpacing) {
-        const cx = dx + deepShiftX;
-        const cy = dy + deepShiftY;
-        ctx.moveTo(cx - 2.4, cy);
-        ctx.lineTo(cx + 2.4, cy);
-        ctx.moveTo(cx, cy - 2.4);
-        ctx.lineTo(cx, cy + 2.4);
-      }
-    }
-    ctx.stroke();
-
-    if (useFluid && workEnergy > 0.02) {
+    if (dark) {
+      // Deep abyssal sunken plane (0.09x scroll speed): quiet resting crosshairs dimly lit beneath waves
+      ctx.strokeStyle = "rgba(170, 194, 232, 0.055)";
+      ctx.lineWidth = 0.75;
+      const deepShiftX = pageShiftX * -2.2;
+      const deepShiftY = pageShiftY * -2.2;
+      ctx.beginPath();
       for (let dy = -deepScrollShift + 36; dy < height + deepSpacing; dy += deepSpacing) {
         for (let dx = 36; dx < width + deepSpacing; dx += deepSpacing) {
           const cx = dx + deepShiftX;
           const cy = dy + deepShiftY;
-          sampleFluid(cx, cy, fSample);
-          if (fSample.h <= 0.08) continue;
-          const subGlow = Math.min(1, (fSample.h - 0.08) * 1.1) * workEnergy;
-          const subAlpha = Math.min(0.18, 0.055 + subGlow * 0.125);
-          ctx.strokeStyle = dark
-            ? `rgba(132, 212, 255, ${subAlpha.toFixed(3)})`
-            : `rgba(36, 98, 178, ${subAlpha.toFixed(3)})`;
-          ctx.lineWidth = 0.8;
-          ctx.beginPath();
-          ctx.moveTo(cx - 5.5, cy);
-          ctx.lineTo(cx + 5.5, cy);
-          ctx.moveTo(cx, cy - 5.5);
-          ctx.lineTo(cx, cy + 5.5);
-          ctx.moveTo(cx + 9.5, cy - 9.5);
-          ctx.lineTo(cx + 12.0, cy - 12.0);
-          ctx.moveTo(cx - 9.5, cy + 9.5);
-          ctx.lineTo(cx - 12.0, cy + 12.0);
-          ctx.stroke();
+          ctx.moveTo(cx - 2.4, cy);
+          ctx.lineTo(cx + 2.4, cy);
+          ctx.moveTo(cx, cy - 2.4);
+          ctx.lineTo(cx, cy + 2.4);
+        }
+      }
+      ctx.stroke();
 
-          ctx.strokeStyle = dark
-            ? `rgba(132, 212, 255, ${(subAlpha * 0.55).toFixed(3)})`
-            : `rgba(36, 98, 178, ${(subAlpha * 0.55).toFixed(3)})`;
-          ctx.beginPath();
-          ctx.arc(cx, cy, 12, -0.65, 0.85);
-          ctx.stroke();
+      if (useFluid && workEnergy > 0.02) {
+        for (let dy = -deepScrollShift + 36; dy < height + deepSpacing; dy += deepSpacing) {
+          for (let dx = 36; dx < width + deepSpacing; dx += deepSpacing) {
+            const cx = dx + deepShiftX;
+            const cy = dy + deepShiftY;
+            sampleFluid(cx, cy, fSample);
+            if (fSample.h <= 0.08) continue;
+            const subGlow = Math.min(1, (fSample.h - 0.08) * 1.1) * workEnergy;
+            const subAlpha = Math.min(0.18, 0.055 + subGlow * 0.125);
+            ctx.strokeStyle = `rgba(132, 212, 255, ${subAlpha.toFixed(3)})`;
+            ctx.lineWidth = 0.8;
+            ctx.beginPath();
+            ctx.moveTo(cx - 5.5, cy);
+            ctx.lineTo(cx + 5.5, cy);
+            ctx.moveTo(cx, cy - 5.5);
+            ctx.lineTo(cx, cy + 5.5);
+            ctx.moveTo(cx + 9.5, cy - 9.5);
+            ctx.lineTo(cx + 12.0, cy - 12.0);
+            ctx.moveTo(cx - 9.5, cy + 9.5);
+            ctx.lineTo(cx - 12.0, cy + 12.0);
+            ctx.stroke();
+
+            ctx.strokeStyle = `rgba(132, 212, 255, ${(subAlpha * 0.55).toFixed(3)})`;
+            ctx.beginPath();
+            ctx.arc(cx, cy, 12, -0.65, 0.85);
+            ctx.stroke();
+          }
         }
       }
     }
@@ -1819,8 +2016,10 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
             sampleFluid(gx, gy, fSample);
             const pushX = -fSample.dhdx * 25.0;
             const pushY = -fSample.dhdy * 23.0 - fSample.h * 6.8 - fSample.vel * 0.24;
-            targetFluidOx = Math.max(-10, Math.min(10, pushX * waveResponse));
-            targetFluidOy = Math.max(-16, Math.min(16, pushY * waveResponse));
+            // Both themes share the same displacement response.
+            // Retain the existing wave solver and springs.
+            targetFluidOx = Math.max(-18, Math.min(18, pushX * waveResponse * 1.8));
+            targetFluidOy = Math.max(-28, Math.min(28, pushY * waveResponse * 1.9));
             const shear = Math.hypot(fSample.dhdx, fSample.dhdy);
             const crest = Math.max(0, fSample.h) * 0.65 + shear * 1.25 + Math.abs(fSample.vel) * 0.027;
             crestNow = smoothstep(0.06, 1.12, crest * travelGain) * fluidActive;
@@ -1869,21 +2068,22 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
         const radius = (1.42 + breath * 0.14) * (0.86 + radialFade * 0.14) + magPull * 2.75 + rippleBoost * 1.45;
         const baseAlpha = (dark ? 0.095 + breath * 0.02 : 0.08 + breath * 0.018) * radialFade;
         const restFront = Math.min(dark ? 0.34 : 0.26, baseAlpha + magPull * 0.16 + rippleBoost * 0.19);
-        const recessedFront = Math.min(dark ? 0.38 : 0.28, restFront + planktonPulse * 0.09);
+        const recessedFront = Math.min(dark ? 0.38 : 0.60, restFront + planktonPulse * (dark ? 0.09 : 0.30));
         const activeFront = Math.min(
-          dark ? 0.76 : 0.56,
-          restFront + planktonWake * (dark ? 0.14 : 0.09) + planktonPulse * (dark ? 0.46 : 0.30)
-        ) * (1 - 0.23 * troughShade);
-        const dotFrontR = radius + planktonWake * 0.16 + planktonPulse * 0.48;
+          dark ? 0.76 : 0.92,
+          restFront + planktonWake * (dark ? 0.14 : 0.12) + planktonPulse * (dark ? 0.46 : 0.85)
+        ) * (1 - (dark ? 0.23 : 0.38) * troughShade);
+        const waveSize = 1 + (dark ? 0.13 : 0.65) * smoothstep(0.025, 0.72, planktonPulse);
+        const dotFrontR = radius * waveSize + planktonWake * 0.16 + planktonPulse * (dark ? 0.54 : 0.82);
 
         const lit = Math.min(1, magPull * 0.4 + rippleBoost * 0.65);
-        let baseR = dark ? 176 + lit * 30 : 36;
-        let baseG = dark ? 194 + lit * 24 : 78;
-        let baseB = dark ? 238 : 138;
+        let baseR = dark ? 176 + lit * 30 : 26;
+        let baseG = dark ? 194 + lit * 24 : 28;
+        let baseB = dark ? 238 : 26;
         if (tintMix < -0.18) {
-          baseR = dark ? 152 : 64;
-          baseG = dark ? 180 : 102;
-          baseB = dark ? 250 : 212;
+          baseR = dark ? 152 : 52;
+          baseG = dark ? 180 : 54;
+          baseB = dark ? 250 : 50;
         } else if (tintMix > 0.22 && dark) {
           baseR = 168 + lit * 34;
           baseG = 208 + lit * 26;
@@ -1894,9 +2094,9 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
         let frontRgb = rgb;
         const bioShift = Math.min(1, planktonWake * 0.35 + planktonPulse * 0.85);
         if (bioShift > 0.005) {
-          const targetR = dark ? 228 : 16;
-          const targetG = dark ? 250 : 132;
-          const targetB = dark ? 255 : 218;
+          const targetR = dark ? 228 : 8;
+          const targetG = dark ? 250 : 24;
+          const targetB = dark ? 255 : 28;
           frontRgb = `${Math.round(baseR + (targetR - baseR) * bioShift)}, ${Math.round(baseG + (targetG - baseG) * bioShift)}, ${Math.round(baseB + (targetB - baseB) * bioShift)}`;
         }
 
@@ -1909,7 +2109,7 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
           const ly = vpY + (gy - vpY) * persp + depth * 1.45 + staticOy * layer.move + fluidOy * fluidMove;
           const isFront = li === DOT_LAYERS.length - 1;
           const la = (isFront ? activeFront : recessedFront) * layer.alpha;
-          const lr = isFront ? dotFrontR : radius * layer.scale;
+          const lr = isFront ? dotFrontR : radius * layer.scale * waveSize;
           if (la > 0.004) {
             ctx.fillStyle = `rgba(${isFront ? frontRgb : rgb}, ${la.toFixed(3)})`;
             ctx.beginPath();
@@ -1944,19 +2144,21 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
         const wake = cacheWake[k];
         const fade = cacheFade[k];
 
-        const haloHalf = Math.min(4.6, 2.1 + 0.85 * wake + 1.65 * pulse);
-        const haloAlpha = Math.min(0.42, (0.045 * wake + 0.34 * pulse) * fade);
+        const waveSize = 1 + (dark ? 0.13 : 0.65) * smoothstep(0.025, 0.72, pulse);
+        const haloSize = dark ? 1 + 0.08 * smoothstep(0.025, 0.72, pulse) : waveSize;
+        const haloHalf = Math.min(4.6, 2.1 + 0.85 * wake + 1.65 * pulse) * haloSize;
+        const haloAlpha = Math.min(dark ? 0.48 : 0.42, (0.045 * wake + (dark ? 0.41 : 0.34) * pulse) * fade);
         if (haloAlpha > 0.01 && canDrawSprites) {
-          ctx.globalAlpha = dark ? haloAlpha : haloAlpha * 0.72;
+          ctx.globalAlpha = dark ? haloAlpha : haloAlpha * 1.08;
           ctx.drawImage(haloSprite, lx - haloHalf, ly - haloHalf, haloHalf * 2, haloHalf * 2);
         }
 
         if (pulse > 0.25) {
           const sparkAlpha = Math.min(0.65, (pulse - 0.25) * 0.85 * fade);
           if (sparkAlpha > 0.01) {
-            const sparkR = 1.1 + 0.4 * Math.min(1, (pulse - 0.25) / 0.75);
+            const sparkR = (1.1 + 0.4 * Math.min(1, (pulse - 0.25) / 0.75)) * waveSize;
             ctx.globalAlpha = 1;
-            ctx.fillStyle = dark ? `rgba(220, 248, 255, ${sparkAlpha.toFixed(3)})` : `rgba(18, 128, 214, ${sparkAlpha.toFixed(3)})`;
+            ctx.fillStyle = dark ? `rgba(220, 248, 255, ${sparkAlpha.toFixed(3)})` : `rgba(10, 33, 38, ${sparkAlpha.toFixed(3)})`;
             ctx.beginPath();
             ctx.arc(lx, ly, sparkR, 0, Math.PI * 2);
             ctx.fill();
@@ -2028,11 +2230,6 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
     edgePainted = false;
   }, { signal });
   edgeCanvas?.addEventListener?.("webglcontextrestored", poke, { signal });
-  causticCanvas?.addEventListener?.("webglcontextlost", (event) => {
-    event.preventDefault();
-    causticPipeline = undefined;
-  }, { signal });
-  causticCanvas?.addEventListener?.("webglcontextrestored", poke, { signal });
   motionPreference?.addEventListener?.("change", () => {
     if (motionPreference.matches) {
       stopFrame();
@@ -2053,21 +2250,28 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
     stopFrame();
     resetFluid();
     threadField.width = threadField.height = 1;
-    if (causticCanvas) causticCanvas.width = causticCanvas.height = 1;
+    releaseCaustic();
   } };
 }
 export function attachCodexPearlRenderer(thread, messages, { panelCovered, onPanelReveal, motionPreference }) {
   if (!messages || !thread) return null;
-  const glCanvas = document.createElement?.("canvas");
-  const gl = glCanvas?.getContext?.("webgl", {
+  const contextOptions = {
     alpha: true,
     antialias: false,
     depth: false,
     stencil: false,
     premultipliedAlpha: true,
     preserveDrawingBuffer: true,
-  });
+  };
+  let glCanvas = typeof OffscreenCanvas === "function" ? new OffscreenCanvas(1, 1) : document.createElement("canvas");
+  let gl = glCanvas?.getContext?.("webgl2", contextOptions);
+  if (!gl) gl = glCanvas?.getContext?.("webgl", contextOptions);
+  if (!gl && typeof glCanvas?.transferToImageBitmap === "function") {
+    glCanvas = document.createElement("canvas");
+    gl = glCanvas.getContext("webgl2", contextOptions) || glCanvas.getContext("webgl", contextOptions);
+  }
   if (!gl) return null;
+  const webgl2 = typeof gl.drawBuffers === "function";
 
   const FRAG = `
 #ifdef GL_FRAGMENT_PRECISION_HIGH
@@ -2231,7 +2435,7 @@ float nacreField(vec2 uv) {
   return n1 * 0.68 + n2 * 0.32;
 }
 
-// Belcour-Barla inspired thin-film interference tuned for Akoya milk-pearl (zero green drift)
+// Akoya milk-pearl: the original moving interference field, with reduced daylight chroma and absorption.
 vec3 evalNacreFilm(float cosTheta1, float thicknessNm) {
   float filmIOR = 1.53;
   float sinT2 = max(0.0, (1.0 - cosTheta1 * cosTheta1) / (filmIOR * filmIOR));
@@ -2241,10 +2445,21 @@ vec3 evalNacreFilm(float cosTheta1, float thicknessNm) {
   vec3 lambda = vec3(618.0, 540.0, 456.0);
   vec3 phi = 6.2831853 * (opd / lambda) + 3.1415926;
   vec3 spec = 0.56 + 0.34 * cos(phi) + 0.10 * cos(phi * 2.0);
-  spec.g = mix(spec.g, spec.r * 0.52 + spec.b * 0.48, 0.48);
+  spec.g = mix(spec.g, spec.r * 0.52 + spec.b * 0.48, 0.26);
   float luma = dot(spec, vec3(0.299, 0.587, 0.114));
-  vec3 pastel = mix(vec3(luma), spec, 0.72);
-  return clamp(mix(vec3(0.95, 0.94, 0.94), pastel * 1.12, 0.68), 0.0, 1.0);
+  vec3 pastel = mix(vec3(luma), spec, 0.56);
+  return clamp(mix(vec3(0.965, 0.952, 0.935), pastel * 1.10, 0.40), 0.0, 1.0);
+}
+
+// Preserve interference luminance and other pearly tones while reducing
+// the broad violet cast of the resting daylight material.
+vec3 quietNacre(vec3 film, float activity) {
+  float luminance = dot(film, vec3(0.299, 0.587, 0.114));
+  float violet = smoothstep(0.0, 0.055, film.b - film.g)
+    * smoothstep(-0.025, 0.055, film.r - film.g);
+  float settleChroma = mix(0.72, 0.18, violet);
+  vec3 milk = vec3(luminance) + vec3(0.012, 0.003, -0.018);
+  return mix(milk, film, mix(settleChroma, 1.0, activity));
 }
 
 // Authentic translucent rainbow moonstone optical palette:
@@ -2262,6 +2477,128 @@ vec3 evalMoonstoneHue(float t) {
   if (t < 0.84) return mix(cPeach, cIris,  smoothstep(0.68, 0.84, t));
   return mix(cIris, cBlue, smoothstep(0.84, 1.00, t));
 }
+
+/* The selected material is invariant as its edge light rotates. Store the
+   exact pre-selection optical values; the cheap resolve uses the same
+   selection equations as the ordinary single-pass shader. */
+void finishDarkPearl(vec2 p, float dApprox, float dropSh, vec3 finalCol,
+    float bodyAlpha, vec3 reflLight, float coverage) {
+#ifdef PEARL_MATERIAL_PASS
+  gl_FragColor = vec4(finalCol, bodyAlpha);
+  pearlAux = vec4(reflLight, coverage);
+#else
+  float selAmt = u_select.x;
+    float selOuter = 0.0;
+    vec3 selCol = vec3(0.0);
+    float selPeak = 0.0;
+    if (selAmt > 0.001) {
+      float ang = atan(p.y, p.x) - u_select.y;
+      float twin = 0.5 + 0.5 * cos(2.0 * ang);
+      float sideMix = 0.5 + 0.5 * sin(ang);
+      vec3 selDeep = mix(vec3(0.28, 0.62, 1.0), vec3(0.48, 0.52, 1.0), sideMix);
+      vec3 selMid  = mix(vec3(0.56, 0.84, 1.0), vec3(0.76, 0.82, 1.0), sideMix);
+      selPeak = pow(max(twin, 1e-4), 1.8);
+      selCol = mix(selDeep, mix(selMid, vec3(0.96, 0.99, 1.0), selPeak * 0.78), 0.35 + 0.65 * twin);
+      float haloFalloff = exp(-max(0.0, dApprox) * 0.25) * (0.42 + 0.40 * twin);
+      float oe = max(0.0, dApprox - 0.15) / 1.15;
+      float outerEdgeLine = exp(-oe * oe) * (0.52 + 0.44 * selPeak);
+      selOuter = clamp((haloFalloff * 0.62 + outerEdgeLine * 0.72) * selAmt, 0.0, 0.95);
+    }
+
+    if (coverage < 0.01) {
+      gl_FragColor = vec4(selCol * selOuter, selOuter + dropSh * (1.0 - selOuter));
+      return;
+    }
+
+    if (selAmt > 0.001) {
+      float selStroke = smoothstep(-2.2, -0.8, dApprox) * (1.0 - smoothstep(0.05, 0.85, dApprox));
+      float selInnerBounce = exp(-max(0.0, -dApprox) / 6.0)
+        * smoothstep(-12.0, -4.0, dApprox) * (0.18 + 0.18 * selPeak);
+      vec3 selEdgeTone = mix(vec3(0.42, 0.76, 1.0), selCol, 0.55 + 0.45 * selPeak);
+      finalCol = mix(finalCol, selEdgeTone, selInnerBounce * selAmt);
+      finalCol = mix(finalCol, selEdgeTone, selStroke * (0.88 + 0.12 * selPeak) * selAmt);
+      bodyAlpha = max(bodyAlpha, clamp((selStroke * 0.96 + selInnerBounce * 0.45) * selAmt, 0.0, 0.98));
+    }
+
+    vec3 bodyPremul = min(finalCol * bodyAlpha + reflLight, vec3(1.0));
+    float outAlpha = clamp(bodyAlpha + dot(reflLight, vec3(0.26, 0.26, 0.26)), 0.14, 0.90);
+    vec3 fgPremul = bodyPremul * coverage;
+    float fgAlpha = outAlpha * coverage;
+    // Selection light covers only the part of the pixel outside the glass silhouette.
+    float haloAlpha = selOuter * (1.0 - coverage);
+    float alpha = fgAlpha + haloAlpha;
+    gl_FragColor = vec4(fgPremul + selCol * haloAlpha, alpha + dropSh * (1.0 - alpha));
+#endif
+}
+
+void finishLightPearl(vec2 p, float d, vec3 finalCol, float insideAA,
+    vec3 bloomPremul, float outerBloom) {
+#ifdef PEARL_MATERIAL_PASS
+  gl_FragColor = vec4(finalCol, insideAA);
+  pearlAux = vec4(bloomPremul, outerBloom);
+#else
+  float selAmt = u_select.x;
+  float selOuter = 0.0;
+  vec3 selCol = vec3(0.0);
+  float selPeak = 0.0;
+  if (selAmt > 0.001) {
+    float ang = atan(p.y, p.x) - u_select.y;
+    float twin = 0.5 + 0.5 * cos(2.0 * ang);
+    float sideMix = 0.5 + 0.5 * sin(ang);
+    vec3 selDeep = mix(vec3(0.28, 0.62, 1.0), vec3(0.48, 0.52, 1.0), sideMix);
+    vec3 selMid  = mix(vec3(0.56, 0.84, 1.0), vec3(0.76, 0.82, 1.0), sideMix);
+    selPeak = pow(twin, 1.8);
+    selCol = mix(selDeep, mix(selMid, vec3(0.96, 0.99, 1.0), selPeak * 0.78), 0.35 + 0.65 * twin);
+    float haloFalloff = exp(-max(0.0, d) * 0.25) * (0.42 + 0.40 * twin);
+    float oe = max(0.0, d - 0.15) / 1.15;
+    float outerEdgeLine = exp(-oe * oe) * (0.52 + 0.44 * selPeak);
+    selOuter = clamp((haloFalloff * 0.62 + outerEdgeLine * 0.72) * selAmt, 0.0, 0.95);
+  }
+
+  vec3 extPremul = bloomPremul + selCol * selOuter * (1.0 - outerBloom * 0.35);
+  float extAlpha = clamp(outerBloom + selOuter - outerBloom * selOuter, 0.0, 1.0);
+
+  if (d > 1.0) {
+    gl_FragColor = vec4(extPremul, extAlpha);
+    return;
+  }
+
+  if (selAmt > 0.001) {
+    // Crisp luminous selection contour hugging the capsule perimeter + soft inward sapphire bounce
+    float selStroke = smoothstep(-2.4, -0.85, d) * (1.0 - smoothstep(0.05, 0.85, d));
+    float selInnerBounce = exp(-max(0.0, -d) / 6.0) * (0.14 + 0.14 * selPeak);
+    vec3 selEdgeTone = mix(vec3(0.24, 0.58, 1.0), selCol, 0.55 + 0.45 * selPeak);
+    finalCol = mix(finalCol, selEdgeTone, selInnerBounce * selAmt);
+    finalCol = mix(finalCol, selEdgeTone, selStroke * (0.86 + 0.14 * selPeak) * selAmt);
+  }
+
+  vec3 premul = finalCol * insideAA + extPremul * (1.0 - insideAA);
+  float alpha = insideAA + extAlpha * (1.0 - insideAA);
+  gl_FragColor = vec4(premul, alpha);
+#endif
+}
+
+#ifdef PEARL_COMPOSITE_PASS
+uniform highp sampler2D u_pearlBase;
+uniform highp sampler2D u_pearlAux;
+void main() {
+  ivec2 pixel = ivec2(gl_FragCoord.xy);
+  vec4 base = texelFetch(u_pearlBase, pixel, 0);
+  vec4 aux = texelFetch(u_pearlAux, pixel, 0);
+  vec2 totalSize = u_size + vec2(u_pad * 2.0);
+  vec2 p = vec2(gl_FragCoord.x / u_dpr, totalSize.y - gl_FragCoord.y / u_dpr) - totalSize * 0.5;
+  vec2 halfSize = u_size * 0.5;
+  if (u_dark > 0.5) {
+    float dFront = sdSciFiTablet(p, halfSize);
+    float dShadow = sdSciFiTablet(p - vec2(0.0, 4.0), halfSize);
+    float dropSh = exp(-max(0.0, dShadow) * 0.34) * smoothstep(9.5, 0.0, dShadow)
+      * smoothstep(-0.6, 0.9, dFront) * 0.40;
+    finishDarkPearl(p, dFront, dropSh, base.rgb, base.a, aux.rgb, aux.a);
+  } else {
+    finishLightPearl(p, sdCapsule(p, halfSize, u_radii), base.rgb, base.a, aux.rgb, aux.a);
+  }
+}
+#else
 
 void main() {
   vec2 totalSize = u_size + vec2(u_pad * 2.0);
@@ -2312,25 +2649,8 @@ void main() {
     float dShadow = sdSciFiTablet(p - vec2(0.0, 4.0), halfSize);
     float dropSh = exp(-max(0.0, dShadow) * 0.34) * smoothstep(9.5, 0.0, dShadow) * smoothstep(-0.6, 0.9, dFront) * 0.40;
 
-    float selOuter = 0.0;
-    vec3 selCol = vec3(0.0);
-    float selPeak = 0.0;
-    if (selAmt > 0.001) {
-      float ang = atan(p.y, p.x) - u_select.y;
-      float twin = 0.5 + 0.5 * cos(2.0 * ang);
-      float sideMix = 0.5 + 0.5 * sin(ang);
-      vec3 selDeep = mix(vec3(0.28, 0.62, 1.0), vec3(0.48, 0.52, 1.0), sideMix);
-      vec3 selMid  = mix(vec3(0.56, 0.84, 1.0), vec3(0.76, 0.82, 1.0), sideMix);
-      selPeak = pow(max(twin, 1e-4), 1.8);
-      selCol = mix(selDeep, mix(selMid, vec3(0.96, 0.99, 1.0), selPeak * 0.78), 0.35 + 0.65 * twin);
-      float haloFalloff = exp(-max(0.0, dApprox) * 0.25) * (0.42 + 0.40 * twin);
-      float oe = max(0.0, dApprox - 0.15) / 1.15;
-      float outerEdgeLine = exp(-oe * oe) * (0.52 + 0.44 * selPeak);
-      selOuter = clamp((haloFalloff * 0.62 + outerEdgeLine * 0.72) * selAmt, 0.0, 0.95);
-    }
-
     if (coverage < 0.01) {
-      gl_FragColor = vec4(selCol * selOuter, selOuter + dropSh * (1.0 - selOuter));
+      finishDarkPearl(p, dApprox, dropSh, vec3(0.0), 0.0, vec3(0.0), 0.0);
       return;
     }
 
@@ -2491,28 +2811,11 @@ void main() {
       bodyAlpha = clamp(0.20 + 0.12 * wallLitGate * (0.4 + 0.6 * edgeSpot) + 0.08 * frontRidge + 0.08 * backCaustic + fresnel * 0.05, 0.20, 0.42);
     }
 
-    if (selAmt > 0.001) {
-      float selStroke = smoothstep(-2.2, -0.8, dApprox) * (1.0 - smoothstep(0.05, 0.85, dApprox));
-      float selInnerBounce = exp(-max(0.0, -dApprox) / 6.0)
-        * smoothstep(-12.0, -4.0, dApprox) * (0.18 + 0.18 * selPeak);
-      vec3 selEdgeTone = mix(vec3(0.42, 0.76, 1.0), selCol, 0.55 + 0.45 * selPeak);
-      finalCol = mix(finalCol, selEdgeTone, selInnerBounce * selAmt);
-      finalCol = mix(finalCol, selEdgeTone, selStroke * (0.88 + 0.12 * selPeak) * selAmt);
-      bodyAlpha = max(bodyAlpha, clamp((selStroke * 0.96 + selInnerBounce * 0.45) * selAmt, 0.0, 0.98));
-    }
-
-    vec3 bodyPremul = min(finalCol * bodyAlpha + reflLight, vec3(1.0));
-    float outAlpha = clamp(bodyAlpha + dot(reflLight, vec3(0.26, 0.26, 0.26)), 0.14, 0.90);
-    vec3 fgPremul = bodyPremul * coverage;
-    float fgAlpha = outAlpha * coverage;
-    // Selection light covers only the part of the pixel outside the glass silhouette.
-    float haloAlpha = selOuter * (1.0 - coverage);
-    float alpha = fgAlpha + haloAlpha;
-    gl_FragColor = vec4(fgPremul + selCol * haloAlpha, alpha + dropSh * (1.0 - alpha));
+    finishDarkPearl(p, dApprox, dropSh, finalCol, bodyAlpha, reflLight, coverage);
     return;
   }
 
-  // ── Light Theme: Original Akoya Milk-Pearl Capsule (preserved untouched) ──
+  // ── Light Theme: Akoya milk-pearl capsule (daylight colour and rim tuning) ──
   float d = sdCapsule(p, halfSize, u_radii);
   vec2 outN = gradSDF(p, halfSize, u_radii);
 
@@ -2523,33 +2826,16 @@ void main() {
   float edgeAlign = dot(outN, tiltAxis);
   float cornerFactor = clamp(2.0 * abs(outN.x * outN.y), 0.0, 1.0);
 
-  float outerSpread = smoothstep(-0.28, 0.96, edgeAlign);
-  float outerCorner = 1.0 + 0.92 * cornerFactor * smoothstep(0.42, 0.98, edgeAlign);
-  float outerBloom = exp(-max(0.0, d) * 0.72) * outerSpread * outerCorner * pow(clamp(depth, 0.0, 1.0), 0.72) * 0.56;
-  vec3 bloomCol = mix(vec3(0.91, 0.96, 1.0), vec3(1.0, 0.99, 0.96), smoothstep(0.35, 0.95, edgeAlign));
-
-  float selOuter = 0.0;
-  vec3 selCol = vec3(0.0);
-  float selPeak = 0.0;
-  if (selAmt > 0.001) {
-    float ang = atan(p.y, p.x) - u_select.y;
-    float twin = 0.5 + 0.5 * cos(2.0 * ang);
-    float sideMix = 0.5 + 0.5 * sin(ang);
-    vec3 selDeep = mix(vec3(0.28, 0.62, 1.0), vec3(0.48, 0.52, 1.0), sideMix);
-    vec3 selMid  = mix(vec3(0.56, 0.84, 1.0), vec3(0.76, 0.82, 1.0), sideMix);
-    selPeak = pow(twin, 1.8);
-    selCol = mix(selDeep, mix(selMid, vec3(0.96, 0.99, 1.0), selPeak * 0.78), 0.35 + 0.65 * twin);
-    float haloFalloff = exp(-max(0.0, d) * 0.25) * (0.42 + 0.40 * twin);
-    float oe = max(0.0, d - 0.15) / 1.15;
-    float outerEdgeLine = exp(-oe * oe) * (0.52 + 0.44 * selPeak);
-    selOuter = clamp((haloFalloff * 0.62 + outerEdgeLine * 0.72) * selAmt, 0.0, 0.95);
-  }
-
-  vec3 extPremul = bloomCol * outerBloom + selCol * selOuter * (1.0 - outerBloom * 0.35);
-  float extAlpha = clamp(outerBloom + selOuter - outerBloom * selOuter, 0.0, 1.0);
+  // The faint exterior scatter is the tail of the pearl's internal rim
+  // response, rather than a second bright outline around the capsule.
+  float rimIncidence = smoothstep(-0.38, 0.98, edgeAlign);
+  float rimDrive = pow(clamp(depth, 0.0, 1.25), 0.64);
+  float outerCorner = 1.0 + 0.18 * cornerFactor * smoothstep(0.42, 0.98, edgeAlign);
+  float outerBloom = exp(-max(0.0, d) * 0.85) * rimIncidence * outerCorner * rimDrive * 0.15;
+  vec3 bloomCol = mix(vec3(0.93, 0.955, 0.985), vec3(1.0, 0.985, 0.955), smoothstep(0.35, 0.95, edgeAlign));
 
   if (d > 1.0) {
-    gl_FragColor = vec4(extPremul, extAlpha);
+    finishLightPearl(p, d, vec3(0.0), 0.0, bloomCol * outerBloom, outerBloom);
     return;
   }
 
@@ -2588,15 +2874,15 @@ void main() {
   float wrapWarm = clamp((dot(N, L_warm) + 0.68) / 1.68, 0.0, 1.0);
   float wrapCool = clamp((dot(N, L_cool) + 0.55) / 1.55, 0.0, 1.0);
 
-  vec3 coolAlabaster = vec3(0.75, 0.75, 0.80);
-  vec3 milkCeramic   = vec3(0.84, 0.83, 0.82);
-  vec3 warmMilkSSS   = vec3(0.97, 0.93, 0.89);
+  vec3 coolAlabaster = vec3(0.86, 0.862, 0.88);
+  vec3 milkCeramic   = vec3(0.938, 0.925, 0.908);
+  vec3 warmMilkSSS   = vec3(0.99, 0.955, 0.93);
 
   vec3 col = mix(coolAlabaster, milkCeramic, 0.34 + 0.66 * wrapWarm);
   float dirThin = pow(1.0 - u, 1.35) * (0.35 + 0.65 * wrapWarm) + (1.0 - NdotV) * wrapWarm * 0.38;
   float sssPatch = clamp(dirThin * 0.58 + nField * wrapWarm * 0.20, 0.0, 1.0);
   col = mix(col, warmMilkSSS, sssPatch * 0.36);
-  col = mix(col, vec3(0.83, 0.85, 0.91), pow(wrapCool, 1.6) * (0.14 + 0.14 * (1.0 - nField)));
+  col = mix(col, vec3(0.909, 0.917, 0.932), pow(wrapCool, 1.6) * (0.15 + 0.15 * (1.0 - nField)));
 
   // Motion-reactive velvet satin iridescence veils across the capsule body (no concentric outline)
   vec3 H_warm = normalize(L_warm + V);
@@ -2607,53 +2893,78 @@ void main() {
   vec3 irid1 = evalNacreFilm(clamp(dot(N, H_warm), 0.0, 1.0), thicknessNm);
   vec3 irid2 = evalNacreFilm(clamp(dot(N, H_cool), 0.0, 1.0), thicknessNm + 54.0);
 
+  // Scroll parallax is present even when the bubble is stationary. Only
+  // local tilt/press should awaken the original full interference chroma.
+  float nacreActivity = smoothstep(0.025, 0.52, tiltMag + press * 0.65);
+  irid1 = quietNacre(irid1, nacreActivity);
+  irid2 = quietNacre(irid2, nacreActivity);
+
   float orientBoost = 0.96 + clamp(length(motionAngle) * 0.16 + press * 0.10, 0.0, 0.22);
   float nacreMask1 = satinLobe1 * (0.55 + 0.45 * diagFlow);
   float nacreMask2 = satinLobe2 * (0.50 + 0.50 * (1.0 - nField));
   float grazingOrient = fresnel * (0.24 + 0.42 * nField) * (0.45 + 0.55 * wrapWarm);
 
-  col = mix(col, irid1, clamp(nacreMask1 * 0.32 * orientBoost, 0.0, 0.40));
-  col = mix(col, irid2, clamp((nacreMask2 * 0.26 + grazingOrient * 0.30) * orientBoost, 0.0, 0.36));
+  col = mix(col, irid1, clamp(nacreMask1 * 0.42 * orientBoost, 0.0, 0.50));
+  col = mix(col, irid2, clamp((nacreMask2 * 0.34 + grazingOrient * 0.38) * orientBoost, 0.0, 0.46));
 
-  col += vec3(1.0, 0.99, 0.97) * (pow(max(dot(N, H_warm), 0.0), 11.0) * 0.065);
+  col += vec3(1.0, 0.99, 0.98) * (pow(max(dot(N, H_warm), 0.0), 14.0) * 0.095);
   col *= (1.0 + microGrain * 0.032);
 
-  // Dynamic tilt/press internal SSS bleed + crisp flush anime backlight rim
-  float backSpread = smoothstep(-0.32, 0.98, edgeAlign);
-  float backSSS = pow(1.0 - u, 1.9) * backSpread * pow(clamp(depth, 0.0, 1.0), 0.72);
-  col += vec3(1.0, 0.97, 0.93) * backSSS * (0.28 + 0.18 * press);
+  // Continuous shallow-to-deep pearl scattering. The narrow specular
+  // shoulder shares its incident light and film colour with the broader
+  // subsurface lobe. Saturating the available headroom instead of
+  // adding and clipping white avoids a detached, flat-white rim.
+  float innerD = max(0.0, -d);
+  float rimW = 1.8 + 0.9 * clamp(depth, 0.0, 1.0)
+    + 0.40 * cornerFactor * rimIncidence;
+  float rimProfile = exp(-innerD / rimW);
+  float backSSS = pow(1.0 - u, 1.65) * rimIncidence * rimDrive;
+  float rimPeak = pow(clamp(edgeAlign, 0.0, 1.0), 2.75) * (0.36 + 0.24 * cornerFactor);
+  float rimEnergy = rimDrive * (rimIncidence * 0.65 + rimPeak * 0.70);
+  float restHairline = exp(-innerD / 1.10) * 0.12;
+  vec3 rimCol = mix(mix(irid1, irid2, 0.35), bloomCol, 0.64 + 0.22 * rimIncidence);
+  float scatter = (0.54 + 0.15 * press) * backSSS;
+  float reflectance = rimProfile * rimEnergy * 0.60 + restHairline;
+  vec3 body = min(col, vec3(1.0));
+  vec3 finalCol = mix(body, max(body, rimCol), 1.0 - exp(-(scatter + reflectance)));
 
-  float rimW = 1.65 + 1.0 * clamp(depth, 0.0, 1.0) + 1.35 * cornerFactor * smoothstep(0.45, 0.98, edgeAlign);
-  float rimProfile = exp(-max(0.0, -d) / (rimW * 0.44));
-  float rimSpread = smoothstep(-0.38, 0.98, edgeAlign);
-  float rimPeak = pow(clamp(edgeAlign, 0.0, 1.0), 2.75) * (0.36 + 0.88 * cornerFactor);
-  float rimEnergy = (rimSpread * 0.78 + rimPeak * 0.98) * pow(clamp(depth, 0.0, 1.25), 0.64);
-  float restHairline = exp(-max(0.0, -d) / 0.78) * 0.075;
-
-  vec3 rimCol = mix(vec3(0.93, 0.97, 1.0), vec3(1.0, 1.0, 0.99), clamp(rimPeak + 0.35, 0.0, 1.0));
-  vec3 finalCol = min(col + rimCol * (rimProfile * rimEnergy * 1.40 + restHairline), vec3(1.0));
-
-  if (selAmt > 0.001) {
-    // Crisp luminous selection contour hugging the capsule perimeter + soft inward sapphire bounce
-    float selStroke = smoothstep(-2.4, -0.85, d) * (1.0 - smoothstep(0.05, 0.85, d));
-    float selInnerBounce = exp(-max(0.0, -d) / 6.0) * (0.14 + 0.14 * selPeak);
-    vec3 selEdgeTone = mix(vec3(0.24, 0.58, 1.0), selCol, 0.55 + 0.45 * selPeak);
-    finalCol = mix(finalCol, selEdgeTone, selInnerBounce * selAmt);
-    finalCol = mix(finalCol, selEdgeTone, selStroke * (0.86 + 0.14 * selPeak) * selAmt);
-  }
-
-  vec3 premul = finalCol * insideAA + extPremul * (1.0 - insideAA);
-  float alpha = insideAA + extAlpha * (1.0 - insideAA);
-  gl_FragColor = vec4(premul, alpha);
+  finishLightPearl(p, d, finalCol, insideAA, bloomCol * outerBloom, outerBloom);
 }
+#endif
 `;
 
   let program;
-  const uniforms = {};
+  let uniforms, materialPass, compositePass, materialBuffer;
+  const uniformNames = ["size", "pad", "radii", "seed", "dpr", "scrollY", "select", "tilt", "tiltDir", "dark", "camOffset"];
+  function shaderSource(pass) {
+    if (!webgl2) return FRAG;
+    const outputs = "layout(location=0) out highp vec4 pearlOut;\n"
+      + (pass === "PEARL_MATERIAL_PASS" ? "layout(location=1) out highp vec4 pearlAux;\n" : "");
+    return "#version 300 es\n" + (pass ? "#define " + pass + "\n" : "")
+      + FRAG.replace("uniform vec2 u_size;", outputs + "uniform vec2 u_size;")
+        .replaceAll("gl_FragColor", "pearlOut");
+  }
+  function makePass(pass) {
+    const p = prepareFullscreenProgram(gl, shaderSource(pass), webgl2);
+    return { program: p, uniforms: Object.fromEntries([...uniformNames, "pearlBase", "pearlAux"]
+      .map(name => [name, gl.getUniformLocation(p, "u_" + name)])) };
+  }
   function prepare() {
-    program = prepareFullscreenProgram(gl, FRAG);
-    for (const name of ["size", "pad", "radii", "seed", "dpr", "scrollY", "select", "tilt", "tiltDir", "dark", "camOffset"]) {
-      uniforms[name] = gl.getUniformLocation(program, "u_" + name);
+    const direct = makePass();
+    program = direct.program;
+    uniforms = direct.uniforms;
+    materialPass = compositePass = materialBuffer = null;
+    if (webgl2 && gl.getExtension("EXT_color_buffer_float")) {
+      try {
+        materialPass = makePass("PEARL_MATERIAL_PASS");
+        compositePass = makePass("PEARL_COMPOSITE_PASS");
+        materialBuffer = gl.createFramebuffer();
+      } catch (error) {
+        if (materialPass) gl.deleteProgram(materialPass.program);
+        if (compositePass) gl.deleteProgram(compositePass.program);
+        materialPass = compositePass = null;
+        console.warn("Pearl material cache unavailable.", error);
+      }
     }
   }
   prepare();
@@ -2663,8 +2974,70 @@ void main() {
   const PAD = 14;
   const SELECTOR = ".message.codex:not(.codex-notice) .bubble > p:not(.codex-reply), .codex-approval-head, .codex-approval-description, .codex-request:not(.codex-approval)";
   const entries = new Map();
+  // Two RGBA16F textures per cached pixel, limited to selected, visible bubbles.
+  const MATERIAL_BUDGET = 32 * 1024 * 1024;
+  const SURFACE_BUDGET = 4 * 1024 * 1024; // pixels, not bytes
+  let materialBytes = 0;
   let selectFrame = 0;
   let selectPhase = 0;
+
+  function releaseMaterial(entry) {
+    const m = entry.material;
+    if (!m) return;
+    gl.deleteTexture(m.base);
+    gl.deleteTexture(m.aux);
+    materialBytes -= m.bytes;
+    entry.material = null;
+  }
+
+  function materialFor(entry, cw, ch) {
+    if (!materialPass || !compositePass || !entry.selected) return null;
+    if (entry.material?.w === cw && entry.material?.h === ch) return entry.material;
+    releaseMaterial(entry);
+    const bytes = cw * ch * 16;
+    if (materialBytes + bytes > MATERIAL_BUDGET) return null;
+    const texture = () => {
+      const t = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, cw, ch, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      return t;
+    };
+    gl.activeTexture(gl.TEXTURE0);
+    const base = texture(), aux = texture();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, materialBuffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, base, 0);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, aux, 0);
+    gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (!complete) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, materialBuffer);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, null, 0);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.deleteTexture(base);
+      gl.deleteTexture(aux);
+      return null;
+    }
+    materialBytes += bytes;
+    return entry.material = { base, aux, w: cw, h: ch, bytes, key: "" };
+  }
+
+  function fitRenderSurface(w, h) {
+    // Reallocating the default WebGL framebuffer for alternating bubble
+    // sizes flushes queued GPU work. Reuse its capacity and crop the result.
+    let sw = Math.max(glCanvas.width, w);
+    let sh = Math.max(glCanvas.height, h);
+    if (sw * sh > SURFACE_BUDGET) {
+      sw = w; sh = h;
+    }
+    if (glCanvas.width !== sw) glCanvas.width = sw;
+    if (glCanvas.height !== sh) glCanvas.height = sh;
+  }
 
   function isTarget(el) {
     return el?.matches?.(SELECTOR) && !el.hidden;
@@ -2708,7 +3081,11 @@ void main() {
     ? new ResizeObserver((list) => {
       for (const item of list) {
         const entry = entries.get(item.target);
-        if (entry) drawEntry(item.target, entry);
+        if (entry) {
+          entry.radii = null;
+          entry.dirty = true;
+          drawEntry(item.target, entry);
+        }
       }
     })
     : null;
@@ -2721,7 +3098,7 @@ void main() {
     let entry = entries.get(el);
     let canvas = el.querySelector?.(":scope > canvas.codex-pearl-canvas");
     if (!entry) {
-      entry = { canvas: null, ctx: null, rx: 0, ry: 0, z: 0, lastScrollY: NaN, lastCamX: NaN, lastCamY: NaN, selected: isSelected(el), seed: seedFor(el) };
+      entry = { canvas: null, ctx: null, rx: 0, ry: 0, z: 0, lastScrollY: NaN, lastCamX: NaN, lastCamY: NaN, selected: isSelected(el), seed: seedFor(el), dirty: true, radii: null };
       entries.set(el, entry);
     }
     if (!canvas) {
@@ -2734,6 +3111,8 @@ void main() {
       if (entry.canvas) resizeObserver?.unobserve(el);
       entry.canvas = canvas;
       entry.ctx = canvas.getContext?.("2d");
+      entry.dirty = true;
+      entry.radii = null;
       resizeObserver?.observe(el);
     }
     return entry;
@@ -2742,7 +3121,13 @@ void main() {
   function drawEntry(el, entry, threadRect, measuredRect) {
     if (!program || !entry?.ctx || document.hidden || panelCovered(thread) || !messages.contains(el)) return;
     const rect = measuredRect ?? el.getBoundingClientRect?.();
-    if (!rect?.width || !rect.height) return;
+    const tr = threadRect ?? thread.getBoundingClientRect?.();
+    if (!rect?.width || !rect.height || !tr?.height) return;
+    if (rect.bottom < tr.top - 32 || rect.top > tr.bottom + 32) {
+      releaseMaterial(entry);
+      entry.dirty = true;
+      return;
+    }
     const w = el.offsetWidth || rect.width;
     const h = el.offsetHeight || rect.height;
     if (!w || !h) return;
@@ -2750,46 +3135,83 @@ void main() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cw = Math.max(1, Math.round((w + PAD * 2) * dpr));
     const ch = Math.max(1, Math.round((h + PAD * 2) * dpr));
-    if (glCanvas.width !== cw || glCanvas.height !== ch) {
-      glCanvas.width = cw;
-      glCanvas.height = ch;
-    }
-    if (entry.canvas.width !== cw || entry.canvas.height !== ch) {
-      entry.canvas.width = cw;
-      entry.canvas.height = ch;
-    }
-
-    const tr = threadRect ?? thread.getBoundingClientRect?.();
     const scrollY = scrollParallax(rect, tr);
-    entry.lastScrollY = scrollY;
-    const camX = tr?.width ? (tr.left + tr.width * 0.5) - (rect.left + rect.width * 0.5) : 0;
-    const camY = tr?.height ? (tr.top + tr.height * 0.54) - (rect.top + rect.height * 0.5) : 0;
-    entry.lastCamX = camX;
-    entry.lastCamY = camY;
+    const camX = tr.width ? (tr.left + tr.width * 0.5) - (rect.left + rect.width * 0.5) : 0;
+    const camY = (tr.top + tr.height * 0.54) - (rect.top + rect.height * 0.5);
+    const dark = isDarkTheme() ? 1.0 : 0.0;
+    const radii = entry.radii ?? (entry.radii = radiiFor(el));
+    // This key deliberately excludes the revolving selection phase.
+    const key = [w,h,dpr,scrollY,camX,camY,dark,entry.rx,entry.ry,entry.z,entry.seed,...radii].join("|");
+    const phase = entry.selected ? selectPhase : 0;
+    const paintKey = key + "|" + Number(entry.selected) + "|" + phase;
+    if (!entry.dirty && entry.paintKey === paintKey) return;
+    if (!entry.selected) releaseMaterial(entry);
 
-    gl.useProgram(program);
-    gl.viewport(0, 0, cw, ch);
-    gl.clearColor(0, 0, 0, 0);
-    gl.clear(gl.COLOR_BUFFER_BIT);
-    gl.uniform2f(uniforms.size, w, h);
-    gl.uniform1f(uniforms.pad, PAD);
-    const [rTR, rBR, rBL, rTL] = radiiFor(el);
-    gl.uniform4f(uniforms.radii, rTR, rBR, rBL, rTL);
-    gl.uniform1f(uniforms.seed, entry.seed);
-    gl.uniform1f(uniforms.dpr, dpr);
-    gl.uniform1f(uniforms.scrollY, scrollY);
-    gl.uniform2f(uniforms.select, entry.selected ? 1.0 : 0.0, selectPhase);
+    fitRenderSurface(cw, ch);
+    if (entry.canvas.width !== cw) entry.canvas.width = cw;
+    if (entry.canvas.height !== ch) entry.canvas.height = ch;
+
     const rxRad = entry.rx * Math.PI / 180;
     const ryRad = entry.ry * Math.PI / 180;
     const press = Math.max(0, Math.min(1, entry.z / 6.2));
-    gl.uniform3f(uniforms.tilt, rxRad, ryRad, press);
-    gl.uniform2f(uniforms.tiltDir, entry.ry / 4.8, -entry.rx / 4.2);
-    gl.uniform1f(uniforms.dark, isDarkTheme() ? 1.0 : 0.0);
-    gl.uniform2f(uniforms.camOffset, camX, camY);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    function setUniforms(u) {
+      gl.uniform2f(u.size, w, h);
+      gl.uniform1f(u.pad, PAD);
+      gl.uniform4f(u.radii, ...radii);
+      gl.uniform1f(u.seed, entry.seed);
+      gl.uniform1f(u.dpr, dpr);
+      gl.uniform1f(u.scrollY, scrollY);
+      gl.uniform2f(u.select, entry.selected ? 1.0 : 0.0, phase);
+      gl.uniform3f(u.tilt, rxRad, ryRad, press);
+      gl.uniform2f(u.tiltDir, entry.ry / 4.8, -entry.rx / 4.2);
+      gl.uniform1f(u.dark, dark);
+      gl.uniform2f(u.camOffset, camX, camY);
+    }
 
+    gl.viewport(0, 0, cw, ch);
+    gl.clearColor(0, 0, 0, 0);
+    const material = materialFor(entry, cw, ch);
+    if (material) {
+      if (material.key !== key) {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, materialBuffer);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, material.base, 0);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, material.aux, 0);
+        gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]);
+        gl.useProgram(materialPass.program);
+        setUniforms(materialPass.uniforms);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, null, 0);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, null, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        material.key = key;
+      }
+      gl.useProgram(compositePass.program);
+      setUniforms(compositePass.uniforms);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, material.base);
+      gl.uniform1i(compositePass.uniforms.pearlBase, 0);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, material.aux);
+      gl.uniform1i(compositePass.uniforms.pearlAux, 1);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, null);
+    } else {
+      gl.useProgram(program);
+      setUniforms(uniforms);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    // The shader viewport begins at the framebuffer's bottom-left. Copy
+    // just that rectangle, not the entire shared backing surface.
     entry.ctx.clearRect(0, 0, cw, ch);
-    entry.ctx.drawImage(glCanvas, 0, 0);
+    entry.ctx.drawImage(glCanvas, 0, glCanvas.height - ch, cw, ch, 0, 0, cw, ch);
+    entry.lastScrollY = scrollY;
+    entry.lastCamX = camX;
+    entry.lastCamY = camY;
+    entry.paintKey = paintKey;
+    entry.dirty = false;
     if (el.dataset.pearlGl !== "true") el.dataset.pearlGl = "true";
   }
 
@@ -2821,16 +3243,20 @@ void main() {
   function mount(root) {
     for (const el of root.querySelectorAll(SELECTOR)) {
       const entry = ensureEntry(el);
+      entry.radii = null;
+      entry.dirty = true;
       if (!resizeObserver) drawEntry(el, entry);
     }
     ensureSelectionLoop();
   }
 
   function unmount(root) {
-    for (const [el] of entries) if (root === messages || root.contains(el)) {
+    for (const [el, entry] of entries) if (root === messages || root.contains(el)) {
       resizeObserver?.unobserve(el);
+      releaseMaterial(entry);
       entries.delete(el);
     }
+    if (!entries.size) glCanvas.width = glCanvas.height = 1;
     ensureSelectionLoop();
   }
 
@@ -2839,6 +3265,8 @@ void main() {
       const selected = isSelected(el);
       if (entry.selected === selected) continue;
       entry.selected = selected;
+      entry.dirty = true;
+      if (!selected) releaseMaterial(entry);
       drawEntry(el, entry);
     }
     ensureSelectionLoop();
@@ -2864,17 +3292,22 @@ void main() {
     for (const [el, entry] of entries) {
       if (!messages.contains(el)) {
         resizeObserver?.unobserve?.(el);
+        releaseMaterial(entry);
         entries.delete(el);
         continue;
       }
       if (selectionOnly && !entry.selected) continue;
       const rect = el.getBoundingClientRect?.();
-      if (!rect?.height || rect.bottom < topBound || rect.top > bottomBound) continue;
+      if (!rect?.height || rect.bottom < topBound || rect.top > bottomBound) {
+        releaseMaterial(entry);
+        entry.dirty = true;
+        continue;
+      }
       selected ||= entry.selected;
       const nextY = scrollParallax(rect, tr);
       const nextCamX = tr.width ? (tr.left + tr.width * 0.5) - (rect.left + rect.width * 0.5) : 0;
       const nextCamY = tr.height ? (tr.top + tr.height * 0.54) - (rect.top + rect.height * 0.5) : 0;
-      if (selectionOnly || Math.abs(nextY - entry.lastScrollY) > 0.004 || Math.abs(nextCamX - entry.lastCamX) > 0.5 || Math.abs(nextCamY - entry.lastCamY) > 0.5) {
+      if (entry.dirty || selectionOnly || Math.abs(nextY - entry.lastScrollY) > 0.004 || Math.abs(nextCamX - entry.lastCamX) > 0.5 || Math.abs(nextCamY - entry.lastCamY) > 0.5) {
         drawEntry(el, entry, tr, rect);
       }
     }
@@ -2886,9 +3319,14 @@ void main() {
   }
 
   function repaint() {
+    for (const entry of entries.values()) {
+      entry.dirty = true;
+      entry.radii = null;
+    }
     if (!document.hidden && !panelCovered(thread)) {
-      const tr = thread.getBoundingClientRect();
-      for (const [el, entry] of entries) drawEntry(el, entry, tr);
+      paintVisible(false);
+    } else {
+      for (const entry of entries.values()) releaseMaterial(entry);
     }
     ensureSelectionLoop();
   }
@@ -2896,6 +3334,11 @@ void main() {
   glCanvas.addEventListener("webglcontextlost", event => {
     event.preventDefault();
     program = null;
+    materialBytes = 0;
+    for (const entry of entries.values()) {
+      entry.material = null;
+      entry.dirty = true;
+    }
     ensureSelectionLoop();
   });
   glCanvas.addEventListener("webglcontextrestored", () => { prepare(); repaint(); });
