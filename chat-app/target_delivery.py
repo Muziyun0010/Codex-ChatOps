@@ -4,7 +4,9 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 from pathlib import Path
+from time import monotonic
 from watchfiles import Change, watch
 from host_conversations import host_call
 from storage import exclusive_file, lock_held
@@ -103,7 +105,7 @@ def send_to_agent(command, conversation_id, title, text):
         return "too_long"
     try:
         result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.DEVNULL, timeout=20,
+                                stderr=subprocess.STDOUT, timeout=20,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except subprocess.TimeoutExpired:
         return "unconfirmed"
@@ -116,12 +118,18 @@ def send_to_agent(command, conversation_id, title, text):
     return "unconfirmed"
 
 
-def run_sender(data_dir, deliver_thread, config, enabled, conversations, handle_request, purge_missing):
+def run_sender(data_dir, deliver_thread, config, enabled, conversations, handle_request, purge_missing, recover):
     if not enabled():
         return
     if not os.environ.get("ANTIGRAVITY_LS_ADDRESS") or not os.environ.get("ANTIGRAVITY_CSRF_TOKEN"):
-        raise RuntimeError("Start the codex-chatops/chat-sender sidecar from Antigravity.")
-    command = agentapi_command()
+        print("Start the codex-chatops/chat-sender sidecar from Antigravity.", file=sys.stderr)
+        return
+    try:
+        command = agentapi_command()
+    except (OSError, ValueError, RuntimeError) as exc:
+        # Exit cleanly for a missing host prerequisite (restart policy is on-failure).
+        print(f"Cannot start Codex ChatOps delivery: {exc}", file=sys.stderr)
+        return
     threads = (data_dir / "threads").resolve()
     threads.mkdir(parents=True, exist_ok=True)
     tasks = task_path(data_dir, "").parent.resolve()
@@ -133,6 +141,8 @@ def run_sender(data_dir, deliver_thread, config, enabled, conversations, handle_
         # Register the OS watcher before the first backlog scan. Events that arrive
         # during the scan or an agentapi call will be in the next batch.
         startup = True
+        next_recovery = 0
+        retry_paths = set()
         for changes in watch(threads, tasks, config.parent, *host_dirs, recursive=False, watch_filter=None,
                              debounce=100, step=25, rust_timeout=500, yield_on_timeout=True):
             # The host owns process startup. A disabled sender should exit
@@ -141,7 +151,16 @@ def run_sender(data_dir, deliver_thread, config, enabled, conversations, handle_
             # with an in-flight batch.
             if not enabled():
                 return
-            if not startup and not changes:
+            recovery_due = startup or monotonic() >= next_recovery
+            if recovery_due:
+                try:
+                    recover(startup)
+                except (OSError, ValueError, KeyError, RuntimeError) as error:
+                    if startup:
+                        raise
+                    print(f"Codex receipt recovery: {error}", file=sys.stderr)
+                next_recovery = monotonic() + 15
+            if not startup and not changes and not (recovery_due and retry_paths):
                 continue
             events = [(change, Path(name)) for change, name in changes]
             paths = {path for _, path in events}
@@ -157,6 +176,8 @@ def run_sender(data_dir, deliver_thread, config, enabled, conversations, handle_
             histories = chat_paths(data_dir) if rescan else sorted({
                 threads / p.name for p in paths if p.parent in (threads, tasks) and p.suffix == ".json"
             })
+            if recovery_due and retry_paths:
+                histories = sorted(set(histories) | retry_paths)
             requests = [p for p in thread_paths if p.suffix == ".conversation" and p.is_file()]
             if (rescan or native_changes or requests) and enabled():
                 if rescan:
@@ -166,15 +187,24 @@ def run_sender(data_dir, deliver_thread, config, enabled, conversations, handle_
                 for path in missing:
                     try:
                         purge_missing(path)
-                    except (OSError, ValueError, KeyError):
-                        pass
+                    except (OSError, ValueError, KeyError) as error:
+                        print(f"Cannot reconcile conversation {path.stem}: {error}", file=sys.stderr)
                 for path in requests:
                     try:
                         handle_request(path)
                     except FileNotFoundError:
                         pass
             for path in histories:
+                retry_paths.discard(path)
                 try:
-                    deliver_thread(path, lambda title, text: send_to_agent(command, path.stem, title, text), enabled)
-                except (FileNotFoundError, ValueError):
+                    if deliver_thread(path, lambda title, text: send_to_agent(command, path.stem, title, text), enabled):
+                        retry_paths.add(path)
+                except FileNotFoundError:
                     continue
+                except (ValueError, KeyError) as error:
+                    print(f"Cannot read queued messages for {path.stem}: {error}", file=sys.stderr)
+                except OSError as error:
+                    # A failed write leaves either an unclaimed queue entry or an
+                    # interrupted claim. The next pass never replays the latter.
+                    retry_paths.add(path)
+                    print(f"Codex delivery {path.stem}: {error}", file=sys.stderr)

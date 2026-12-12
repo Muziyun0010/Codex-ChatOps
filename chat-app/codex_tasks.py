@@ -9,7 +9,7 @@ from threading import Condition, Lock, Thread
 from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "skills" / "codex-overseer" / "scripts"))
-from codex_app_server import QUESTION_METHOD, find_codex_exe, native_event, run_turn
+from codex_app_server import QUESTION_METHOD, CodexDispatchError, CodexRequestError, find_codex_exe, native_event, run_turn
 
 
 APPROVAL_TITLES = {
@@ -54,12 +54,14 @@ def finished_turn(client, thread_id, turn_id, dispatched_at):
 
 
 class CodexTask:
-    def __init__(self, conversation, job_id, report, cwd, reviewer):
+    def __init__(self, conversation, job_id, report, cwd, reviewer, sandbox, approval_policy):
         self.conversation = conversation
         self.job_id = job_id
         self.report = report
         self.cwd = cwd
         self.reviewer = reviewer
+        self.sandbox = sandbox
+        self.approval_policy = approval_policy
         self.changed = Condition()
         self.events = deque(maxlen=100)
         self.result_events = {}
@@ -70,6 +72,7 @@ class CodexTask:
         self.done = False
         self.thread_id = ""
         self.turn_id = ""
+        self.effective_permissions = {}
         self.last_diff = ""
         self.client = None
         self.stopping = False
@@ -85,7 +88,7 @@ class CodexTask:
         self.events.append(entry)
         # Keep the last native evidence even when the live event window rolls over.
         method = entry["method"]
-        if method in {"turn/completed", "connection/error"}:
+        if method in {"turn/completed", "connection/error", "dispatch/rejected"}:
             self.result_events[method] = entry
         elif method == "item/completed" and (entry.get("text") or "exitCode" in entry or "files" in entry):
             self.result_events[entry["kind"]] = entry
@@ -145,19 +148,24 @@ class CodexTask:
             if thread.get("id") == self.thread_id and thread.get("name"):
                 self.report(self, "thread", thread["name"])
 
-    def run(self, exe, cwd, message, model, reasoning, resume_thread, additional_context, sandbox, approval_policy):
+    def run(self, exe, message, model, reasoning, resume_thread, additional_context):
         def opened(client):
             with self.changed:
                 self.client = client
                 if self.stopping:
                     raise RuntimeError("MCP 服务正在关闭。")
 
-        def started(thread, _pid):
-            self.thread_id = thread["id"]
+        def started(response, _pid):
+            thread = response["thread"]
+            with self.changed:
+                self.thread_id = thread["id"]
+                self.effective_permissions = {key: response[key] for key in (
+                    "sandbox", "approvalPolicy", "approvalsReviewer", "activePermissionProfile", "runtimeWorkspaceRoots"
+                ) if key in response}
             if self.cwd is None and thread.get("cwd"):
                 self.cwd = Path(thread["cwd"])
             try:
-                self.report(self, "thread", thread.get("name") or "")
+                self.report(self, "thread" if resume_thread else "started", thread.get("name") or "")
             except OSError:
                 with self.changed:
                     self.publish({"method": "error", "reason": "子会话入口暂未保存。"})
@@ -167,21 +175,29 @@ class CodexTask:
             with self.changed:
                 if self.stopping:
                     raise RuntimeError("MCP 服务正在关闭。")
-            status = run_turn(exe, cwd=cwd, message=message, model=model, thread_id=resume_thread,
+            status = run_turn(exe, cwd=self.cwd, message=message, model=model, thread_id=resume_thread,
                               reasoning=reasoning, started=started, receive=self.receive, diffs=True,
-                              additional_context=additional_context, sandbox=sandbox, approval_policy=approval_policy,
+                              additional_context=additional_context, sandbox=self.sandbox, approval_policy=self.approval_policy,
                               client_review=bool(self.reviewer), opened=opened)
             notice = {"completed": "Codex 已完成本轮任务。", "interrupted": "Codex 本轮已中断。",
                       "failed": "Codex 本轮执行失败。"}.get(status, "Codex 已结束本轮。")
-        except (OSError, RuntimeError, ValueError, KeyError) as exc:
+        except (OSError, RuntimeError, ValueError, KeyError, TypeError, AttributeError) as exc:
             with self.changed:
                 terminal = self.result_events.get("turn/completed")
                 if terminal:
                     notice = {"completed": "Codex 已完成本轮任务。", "interrupted": "Codex 本轮已中断。",
                               "failed": "Codex 本轮执行失败。"}.get(terminal["status"], notice)
+                elif isinstance(exc, CodexDispatchError):
+                    notice = f"未向 Codex 发送本轮任务：{exc}"
+                    self.publish({"method": "dispatch/rejected", "reason": notice})
+                elif isinstance(exc, CodexRequestError) and exc.method in {"initialize", "thread/start", "thread/resume", "turn/start"}:
+                    notice = f"Codex 拒绝启动本轮任务：{exc}"
+                    if exc.method == "thread/resume" and "already has an active writer" in str(exc):
+                        notice += "。该会话正由另一个 Codex 实例持有（也可能处于空闲状态）。请在原实例继续，或待它释放线程后再续聊。未自动重派。"
+                    self.publish({"method": "dispatch/rejected", "reason": notice})
                 else:
                     notice = ("MCP 服务关闭，未能确认 Codex 本轮结果。" if self.stopping
-                              else f"Codex 连接未能确认本轮结果。{str(exc)[:300]}")
+                              else f"Codex 连接未能确认本轮结果。{str(exc)[:300]} 请先核对原线程，勿自动重派。")
                     self.publish({"method": "connection/error", "reason": notice})
         finally:
             self.last_diff = ""
@@ -226,6 +242,7 @@ class CodexTask:
             # Timeout only renews the MCP transport lease. It never queries Codex.
             self.changed.wait_for(lambda: self.sequence > after or self.done or self.stopping, timeout=18)
             return {"job_id": self.job_id, "thread_id": self.thread_id, "turn_id": self.turn_id,
+                    "effective_permissions": self.effective_permissions,
                     "cursor": self.sequence, "done": self.done,
                     "missed": bool(self.events and after + 1 < self.events[0]["sequence"]),
                     "events": [e for e in self.events if e["sequence"] > after],
@@ -306,10 +323,12 @@ class CodexTasks:
                 if existing.feedback != feedback:
                     raise ValueError("编号已用于另一项任务。")
                 return existing.job_id, False
+            if resume_thread and any(not job.done and job.thread_id == resume_thread for job in self.jobs.values()):
+                raise ValueError("这条 Codex 会话已有活动任务，请对原轮次反馈或等待结束后续聊。")
             finished = [key for key, job in self.jobs.items() if job.done]
             for key in finished[:-31]:
                 del self.jobs[key]
-            job = CodexTask(conversation, job_id or uuid4().hex, self.report, directory, reviewer)
+            job = CodexTask(conversation, job_id or uuid4().hex, self.report, directory, reviewer, sandbox, approval_policy)
             job.thread_id = resume_thread
             job.feedback = feedback
             title = message.strip()[:64]
@@ -317,8 +336,7 @@ class CodexTasks:
             if not self.report(job, "start", f"已交给 Codex：{title}"):
                 return job.job_id, False
             self.jobs[job.job_id] = job
-            job.worker = Thread(target=job.run, args=(exe, directory, message, model, reasoning, resume_thread,
-                                                     additional_context, sandbox, approval_policy),
+            job.worker = Thread(target=job.run, args=(exe, message, model, reasoning, resume_thread, additional_context),
                                 daemon=True)
             job.worker.start()
             return job.job_id, True
@@ -363,6 +381,18 @@ class CodexTasks:
     def active_count(self):
         with self.lock:
             return sum(not job.done for job in self.jobs.values())
+
+    def workspace_activity(self, cwd):
+        """Snapshot this service's live task directories; no second task registry."""
+        target = Path(cwd).resolve()
+        with self.lock:
+            directories = [job.cwd for job in self.jobs.values() if not job.done and job.cwd is not None]
+        overlap = {}
+        for directory in directories:
+            path = directory.resolve()
+            if path.is_relative_to(target) or target.is_relative_to(path):
+                overlap[str(path)] = overlap.get(str(path), 0) + 1
+        return [{"cwd": path, "active_tasks": count} for path, count in overlap.items()]
 
     def pending_request(self, conversation, ref):
         with self.lock:

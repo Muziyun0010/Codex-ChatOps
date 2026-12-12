@@ -34,7 +34,7 @@ from fastmcp.server.middleware import Middleware
 from fastmcp.tools import ToolResult
 from mcp.types import ToolAnnotations
 from typing_extensions import NotRequired, TypedDict
-from runtime_paths import load_runtime, plugin_data_dir, sticker_library, validate_codex_path
+from runtime_paths import load_runtime, plugin_data_dir, sticker_library
 from launch import runtime_status
 from storage import atomic_write, exclusive_file, file_version, lock_held, read_json, read_rows as read_history, write_rows as write_history
 from task_records import (chat_paths, dispatch_owners, merge_timeline, migrate_task_records,
@@ -47,7 +47,7 @@ from native_recall import locate_turn, recall_live_input, revert_conversation, r
 from codex_tasks import APPROVAL_TITLES, CodexTasks, finished_turn
 from codex_app_server import codex_app_server, find_codex_exe
 from codex_diff import CodexDiffs, patch_files
-from parse_codex_session import read_desktop_projects, read_thread_messages
+from parse_codex_session import desktop_projects, read_desktop_projects, read_git_worktrees, read_thread_messages
 
 
 APP_URI = "ui://codex-chatops/app.html"
@@ -458,8 +458,14 @@ def pane_conversation(open_id: str) -> str:
     """Find the conversation whose saved Codex ChatOps tab contains this exact open result."""
     if not re.fullmatch(r"[0-9a-f]{32}", open_id):
         return ""
-    roaming = environ.get("APPDATA") or Path.home() / "AppData" / "Roaming"
-    path = Path(roaming) / "Antigravity" / "app_storage.json"
+    # Antigravity stores this in Electron's per-user app data directory.
+    if sys.platform == "win32":
+        root = Path(environ.get("APPDATA") or Path.home() / "AppData/Roaming")
+    elif sys.platform == "darwin":
+        root = Path.home() / "Library/Application Support"
+    else:
+        root = Path(environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    path = root / "Antigravity" / "app_storage.json"
     try:
         return saved_pane_conversation(path, file_version(path), open_id)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -1105,9 +1111,10 @@ def visible_message(message: dict) -> dict:
     if "_codex_result" in message:
         message = message.copy()
         events = message.pop("_codex_result")
-        terminal = next((e for e in reversed(events) if e["method"] in {"turn/completed", "connection/error"}), None)
+        terminal = next((e for e in reversed(events) if e["method"] in {"turn/completed", "connection/error", "dispatch/rejected"}), None)
         if terminal:
-            outcome = terminal["status"] if terminal["method"] == "turn/completed" else "disconnected"
+            outcome = terminal["status"] if terminal["method"] == "turn/completed" else (
+                "not_started" if terminal["method"] == "dispatch/rejected" else "disconnected")
             message["codex"] = {**message["codex"], "outcome": outcome}
     if "reactions" not in message:
         return message
@@ -1169,11 +1176,11 @@ def codex_start_message(history, job_id):
                  and not row["codex"]["done"] and "request_id" not in row["codex"]), None)
 
 
-def codex_project_name(cwd):
+def codex_project_name(cwd, client):
     try:
         directory = cwd.resolve()
         matches = []
-        for project in read_desktop_projects():
+        for project in desktop_projects(client.request):
             for entry in project["roots"]:
                 root = Path(entry["path"])
                 if root.is_absolute():
@@ -1243,25 +1250,31 @@ def finish_codex(path, diffs, history, ref, text, events):
     return True
 
 
-def recover_codex_receipts(data_dir):
+def recover_codex_receipts(data_dir, *, startup=True):
     """Recover recorded results from abandoned owners without resuming execution."""
     history_lock = data_dir / ".history.lock"
     diffs = CodexDiffs(data_dir)
-    with exclusive_file(history_lock):
-        migrate_task_records(data_dir)
+    if startup:
+        with exclusive_file(history_lock):
+            migrate_task_records(data_dir)
     # Read the native result outside the writer lock. A concurrent MCP or
     # sidecar may settle the same record first; recheck before committing.
     with ExitStack() as stack:
         client = None
         for path in chat_paths(data_dir):
             try:
+                if not startup and not thread_summary(path, timeline_version(path))[-1]:
+                    continue  # Completed histories use the existing versioned summary cache.
                 records = read_tasks(path)
-            except (OSError, ValueError):
+            except (OSError, ValueError) as exc:
+                print(f"Cannot read Codex receipts for {path.stem}: {exc}", file=sys.stderr)
                 continue
             for row in unfinished_dispatches(records):
                 ref = row["codex"]
                 job_id = ref["job_id"]
                 owner = row.get("_codex_owner")
+                if not startup and not owner:
+                    continue
                 if owner and (not re.fullmatch(r"[0-9a-f]{32}", owner) or
                               lock_held(data_dir / ".codex-owners" / owner)):
                     continue
@@ -1269,22 +1282,25 @@ def recover_codex_receipts(data_dir):
                     if r.get("codex", {}).get("job_id") == job_id and r["codex"].get("turn_id")), "")
                 thread_id = ref.get("thread_id", "")
                 events = []
-                if thread_id and (turn_id or not row.get("feedback")):
+                reason = ""
+                if thread_id and (turn_id or not (ref.get("resumed") or row.get("feedback"))):
                     try:
                         if client is None and (exe := find_codex_exe(data_dir)):
                             client = stack.enter_context(codex_app_server(exe))
                         if client:
                             events = finished_turn(client, thread_id, turn_id,
                                                    datetime.fromisoformat(row["ts"]).timestamp())
-                    except (OSError, RuntimeError, KeyError, ValueError):
-                        pass
+                        else:
+                            reason = "未找到 Codex 可执行文件。"
+                    except (OSError, RuntimeError, KeyError, ValueError) as exc:
+                        reason = f"读取原生回执失败：{str(exc)[:240]}"
                 if events:
                     terminal = events[-1]
                     turn_id = terminal["turnId"]
                     text = {"completed": "Codex 已完成本轮任务。", "failed": "Codex 本轮执行失败。",
                             "interrupted": "Codex 本轮已中断。"}[terminal["status"]]
                 elif owner:
-                    text = "原任务连接已关闭，无法确认本轮执行结果。"
+                    text = "原任务连接已关闭，无法确认本轮执行结果。" + reason + "请先核对原线程，勿自动重派。"
                     events = [{"method": "connection/error", "reason": text, "sequence": 1}]
                 else:
                     continue  # A legacy MCP owner may still be running the task.
@@ -1433,56 +1449,66 @@ def deliver_recall(path, lock_path, request, resume, history):
 
 
 def deliver_thread(path, send, enabled=lambda: True):
-    """Claim each outgoing message before submitting it to its original conversation."""
+    """Claim each outgoing message before submitting it; return True to retry a blocked lookup."""
     if not CONV_ID_RE.fullmatch(path.stem):
         return
     data_dir = path.parent.parent
     lock_path = data_dir / ".history.lock"
+    native = bool(NATIVE_ID.fullmatch(path.stem))
+    target_checked = not native
     while True:
         with exclusive_file(lock_path):
             if not enabled():
                 return
             history = read_history(path)
             tasks = read_tasks(path)
+            # The sender lease excludes another live claim. Settle interrupted
+            # submissions even if a later queued item cannot reach the host.
+            for records, writer in ((history, write_history), (tasks, write_tasks)):
+                interrupted = [state for item in records if (state := delivery_record(item)).get("delivery") == "sending"]
+                for state in interrupted:
+                    state["delivery"] = "unconfirmed"
+                if interrupted:
+                    writer(path, records)
             timeline = merge_timeline(history, tasks)
             request = next((r["_recall"] for r in history if
                             r.get("_recall", {}).get("state") in ("queued", "working")), None)
-            if NATIVE_ID.fullmatch(path.stem) and (request or any(delivery_record(r).get("delivery") == "queued" for r in timeline)):
-                try:
-                    target = manage_native_conversation("get", path.stem)
-                except (KeyError, ValueError, OSError):
-                    return
-                if not target or target["archived"]:
-                    return
-            if request:
-                resume = request["state"] == "working"
-                if not resume:
-                    request["state"] = "working"
-                    write_history(path, history)
-            else:
-                # A leftover claim from a previous sender cannot be safely replayed.
-                for records, writer in ((history, write_history), (tasks, write_tasks)):
-                    interrupted = [state for row in records if (state := delivery_record(row)).get("delivery") == "sending"]
-                    for state in interrupted:
-                        state["delivery"] = "unconfirmed"
-                    if interrupted:
-                        writer(path, records)
-                row = next((item for item in timeline if delivery_record(item).get("delivery") == "queued"), None)
-                if row is None:
-                    return
-                task_delivery = bool(row.get("codex"))
-                if task_delivery:
-                    title = CODEX_REVIEW_TITLE if "request_id" in row["codex"] else CODEX_RECEIPT_TITLE
-                    text, reaction_ids = codex_receipt_text(row, tasks), set()
+            row = next((item for item in timeline if delivery_record(item).get("delivery") == "queued"), None)
+            check_target = not target_checked and bool(request or row)
+            if not check_target:
+                target_checked = not native
+                if request:
+                    resume = request["state"] == "working"
+                    if not resume:
+                        request["state"] = "working"
+                        write_history(path, history)
                 else:
-                    title = USER_DELIVERY_TITLE
-                    text, reaction_ids = user_submission(row, timeline, profile_path=data_dir / "profile.json")
-                message_id = row["id"]
-                delivery_record(row)["delivery"] = "sending"
-                if task_delivery:
-                    write_tasks(path, tasks)
-                else:
-                    write_history(path, history)
+                    if row is None:
+                        return
+                    task_delivery = bool(row.get("codex"))
+                    if task_delivery:
+                        title = CODEX_REVIEW_TITLE if "request_id" in row["codex"] else CODEX_RECEIPT_TITLE
+                        text, reaction_ids = codex_receipt_text(row, tasks), set()
+                    else:
+                        title = USER_DELIVERY_TITLE
+                        text, reaction_ids = user_submission(row, timeline, profile_path=data_dir / "profile.json")
+                    message_id = row["id"]
+                    delivery_record(row)["delivery"] = "sending"
+                    if task_delivery:
+                        write_tasks(path, tasks)
+                    else:
+                        write_history(path, history)
+        if check_target:
+            # Host RPCs may wait for seconds. Never hold the shared history lock
+            # across them; reload the queue before claiming any delivery.
+            try:
+                target = manage_native_conversation("get", path.stem)
+            except (KeyError, ValueError, OSError):
+                return True  # The message is still queued; no host write was attempted.
+            if not target or target["archived"]:
+                return
+            target_checked = True
+            continue
         if request:
             deliver_recall(path, lock_path, request, resume, history)
             continue
@@ -2092,11 +2118,13 @@ def mutate_stickers(action, sticker_id, collection_key, collection_name, descrip
             if len(matches) != 1:
                 raise ToolError("表情不存在，或编号在多个分类中重复。")
             source, = matches
+            if source.casefold() == "feedback":
+                raise ToolError("内置反馈表情受保护。")
             entries = library.entries(source)
             if action == "delete_sticker":
                 del entries[sticker_id]
                 removed_collection = None
-                if not entries and source.casefold() != "feedback":
+                if not entries:
                     library.drop_collection(source)
                     removed_collection = source
                 else:
@@ -2104,8 +2132,6 @@ def mutate_stickers(action, sticker_id, collection_key, collection_name, descrip
                 library.drop_cached([sticker_id])
                 result = {"removed_ids": [sticker_id], "removed_collection_key": removed_collection}
             else:
-                if source.casefold() == "feedback":
-                    raise ToolError("内置反馈表情受保护。")
                 if collection_key is not None and collection_name is not None:
                     raise ToolError("请只指定分类编号或分类名称。")
                 destination = source
@@ -2150,6 +2176,19 @@ def mutate_stickers(action, sticker_id, collection_key, collection_name, descrip
 def host_config_path(data_dir: Path) -> Path:
     home = data_dir.parents[2] if data_dir.parent.name == "plugin_data" else Path.home() / ".gemini"
     return home / "config" / "config.json"
+
+
+def sender_status(data_dir: Path, config: Path) -> dict:
+    status = {
+        "config": str(config),
+        "logs": str(config.parents[1] / "antigravity" / "sidecar_data" / SENDER_SIDECAR / "logs"),
+    }
+    try:
+        enabled = sender_setting(config)
+        status.update(enabled=enabled, online=enabled and sender_online(data_dir))
+    except (OSError, ToolError) as exc:
+        status["error"] = str(exc)
+    return status
 
 
 class RequestCancellation(Middleware):
@@ -2326,22 +2365,25 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         except (sqlite3.Error, ValueError, OSError):
             return None
 
-    def report_codex(job, action: Literal["start", "thread", "diff", "request", "reply", "submitted", "ack", "execution", "finish"], text, request=None):
+    def report_codex(job, action: Literal["start", "started", "thread", "diff", "request", "reply", "submitted", "ack", "execution", "finish"], text, request=None):
         if action == "diff":
             files = list(patch_files(text))
             if text.strip() and not files:
                 return False
-        if action == "start":
-            project_name = codex_project_name(job.cwd) if job.cwd and not job.thread_id else ""
+        if action == "started":
+            # Reuse this turn's initialized app-server outside registry and history locks.
+            project_name = codex_project_name(job.cwd, job.client)
         path = thread_path(data_dir, job.conversation)
         with exclusive_file(history_lock_path):
             if action == "start" and local_conversation_status(job.conversation) == "unavailable":
                 raise ValueError("原会话暂不可用，不能派单。")
             history = read_tasks(path)
-            if action == "thread":
+            if action in {"started", "thread"}:
                 start = codex_start_message(history, job.job_id)
                 if start:
                     ref = {**start["codex"], "thread_id": job.thread_id, "turn_id": job.turn_id}
+                    if action == "started":
+                        ref["project_name"] = project_name
                     if name := codex_thread_name(text):
                         ref["thread_name"] = name
                     display = start["text"]
@@ -2388,12 +2430,21 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                 if receipts:
                     return False
                 thread_name = ""
+                project_name = (job.cwd.name or job.cwd.anchor) if job.cwd else ""
                 if job.thread_id:
                     linked = [row for row in history if row.get("codex", {}).get("thread_id") == job.thread_id]
                     if not linked:
                         raise ValueError("请使用当前会话里回执上的 Codex 线程 ID。")
+                    # A resume records the requested settings before the RPC. Only
+                    # a native turn ID proves that the change took effect.
+                    previous = next((ref for row in reversed(linked) if "resumed" in (ref := row["codex"])
+                                     and (not ref["resumed"] or ref.get("turn_id"))), {})
                     if job.reviewer is None:
-                        job.reviewer = next((row["codex"]["reviewer"] for row in reversed(linked) if "reviewer" in row["codex"]), None)
+                        job.reviewer = previous.get("reviewer")
+                    if job.sandbox is None and previous.get("sandbox") == "read-only":
+                        job.sandbox = "read-only"
+                    if job.approval_policy is None and previous.get("approval_policy") in {"untrusted", "on-request", "never"}:
+                        job.approval_policy = previous["approval_policy"]
                     finished = {row["codex"]["job_id"] for row in linked if row["codex"]["done"]}
                     for row in linked:
                         lease = row.get("_codex_owner", "")
@@ -2422,6 +2473,10 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                 message["_codex_owner"] = owner
                 message["_codex_prompt_preview"] = text
                 message["codex"].update(resumed=bool(job.thread_id), project_name=project_name, thread_name=thread_name, reviewer=job.reviewer)
+                if job.sandbox:
+                    message["codex"]["sandbox"] = job.sandbox
+                if job.approval_policy:
+                    message["codex"]["approval_policy"] = job.approval_policy
                 message["text"] = codex_dispatch_text(message["codex"])
                 if job.feedback:
                     message["feedback"] = job.feedback
@@ -2561,6 +2616,22 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
     def app_html() -> str:
         return APP_HTML.read_text(encoding="utf-8")
 
+    @mcp.tool(annotations=ToolAnnotations(readOnlyHint=True))
+    def chatops_codex_info(cwd: str | None = None) -> ToolResult:
+        """Check Codex login, available models, reasoning efforts and receipt delivery. Pass the actual project cwd to also discover existing Git worktrees and overlapping live task directories in this service. No task or worktree is created."""
+        if cwd is not None and (not Path(cwd).is_absolute() or not Path(cwd).is_dir()):
+            raise ToolError("请提供存在的项目绝对路径。")
+        status = runtime_status(data_dir, probe=True, cwd=cwd)
+        result = {key: status[key] for key in ("codex_home", "codex_detected", "codex_error", "codex_probe", "login_command") if key in status}
+        if not result["codex_detected"] and not result["codex_error"]:
+            result["codex_error"] = "未找到 Codex CLI，请在插件设置 → 运行环境中指定可执行文件。"
+        result["sender"] = sender_status(data_dir, host_config)
+        if cwd is not None:
+            worktrees = read_git_worktrees(Path(cwd))
+            result["worktrees"] = worktrees
+            result["active_workspace_overlap"] = codex.workspace_activity(cwd)
+        return ToolResult(structured_content=result)
+
     @mcp.tool(meta={"ui": {"visibility": ["app", "model"]}})
     def chatops_codex(conversation_id: str, message: str, cwd: str | None = None, job_id: str = "",
                          model: str = "", reasoning: str = "", resume_thread: str = "",
@@ -2587,18 +2658,17 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         if not dispatched:
             return ToolResult(content=f"编号 {job_id} 已受理过，本次返回原派单。续聊请传 resume_thread 并省略 job_id。",
                               structured_content=result)
-        try:
-            enabled = sender_setting(host_config)
-            online = enabled and sender_online(data_dir)
-        except (OSError, ToolError):
-            enabled = None
-        if enabled:
-            note = "后台组件会将审批通知及任务回执发回本会话。" if online else "后台组件就绪后会送回待处理审批及任务回执。"
-        elif enabled is None:
-            note = "暂时无法读取后台投递设置。回执会保存在派单聊天，组件就绪后送回。"
+        sender = sender_status(data_dir, host_config)
+        result["sender"] = sender
+        if sender.get("online"):
+            note = "本轮可以结束。后台组件会将审批通知及任务回执发回本会话。"
+        elif "error" in sender:
+            note = "无法读取投递设置，请在侧栏查看审批与回执。" + sender["error"]
+        elif sender["enabled"]:
+            note = "后台投递暂未上线，请在侧栏查看审批与回执。组件上线后会送回待处理消息。"
         else:
-            note = "在插件设置中开启「跨会话发送与任务回执」后，待处理审批及任务回执会自动送回。"
-        return ToolResult(content=f"派单编号 {job_id}。本轮可以结束。{note}", structured_content=result)
+            note = "请在侧栏查看审批与回执。开启插件设置中的「跨会话发送与任务回执」后才会自动送回。"
+        return ToolResult(content=f"派单编号 {job_id}。{note}", structured_content=result)
 
     @mcp.tool(meta={"ui": {"visibility": ["model"]}})
     def chatops_review(conversation_id: str, approval_id: str,
@@ -2618,13 +2688,13 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         try:
             job = codex.get(conv, ref["job_id"])
             result = job.answer(ref["thread_id"], ref["turn_id"], ref["request_id"], action, {}, model_review=True)
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             raise ToolError(str(exc)) from exc
         if action == "inspect":
             start = codex_start_message(history, ref["job_id"]) or {}
-            return ToolResult(content="Codex 待审批请求。", structured_content={
+            return ToolResult(structured_content={
                 "pending": True, "job_id": ref["job_id"], "thread_id": ref["thread_id"], "turn_id": ref["turn_id"],
-                "task_preview": start.get("_codex_prompt_preview", ""), **result})
+                "task_preview": start.get("_codex_prompt_preview", ""), "effective_permissions": job.effective_permissions, **result})
         return ToolResult(content="已送回 Codex。", structured_content={"pending": False})
 
     @mcp.tool(meta=APP_ONLY)
@@ -2653,7 +2723,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         except ValueError as exc:
             raise ToolError("需要有效的 Codex 线程标识。") from exc
         except (OSError, sqlite3.Error) as exc:
-            raise ToolError("暂时无法读取 Codex 会话记录。") from exc
+            raise ToolError(f"暂时无法读取 Codex 会话记录。{exc}") from exc
         return ToolResult(content="Codex 会话记录。", structured_content={"messages": [
             {"role": "user" if role == "USER" else "codex", "text": text}
             for role, text in messages
@@ -2695,18 +2765,18 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
             if resumed:
                 if resumed.get("feedback") != request:
                     raise ToolError("反馈编号已被占用。")
-                return ToolResult(content="已在原 Codex 会话开始新一轮。")
+                return ToolResult(content="该续聊请求已提交，未重复派单。")
             final = next((row["codex"] for row in reversed(history) if row.get("codex", {}).get("job_id") == ref["job_id"]
                           and row["codex"]["done"]), None)
             native_context = codex_vote_context(history, ref["job_id"], (final or ref)["thread_id"])
             instruction = FEEDBACK_REQUESTS[sticker_id]
             if "request_id" in ref:
                 instruction += "\n针对刚才的提问：" + target["text"][:420]
+            original = codex_start_message(history, ref["job_id"]) or target
             if final and final.get("turn_id"):
                 latest = next(row for row in reversed(history) if row.get("codex", {}).get("thread_id") == final["thread_id"]
                               and row["codex"]["done"])
                 if latest["codex"]["turn_id"] != final["turn_id"]:
-                    original = codex_start_message(history, ref["job_id"]) or target
                     instruction += "\n针对之前这轮任务：" + original.get("_codex_prompt_preview", original["text"])[:420]
         try:
             if final:
@@ -2714,9 +2784,14 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                     return ToolResult(content="这轮 Codex 任务已经结束。")
                 if not final.get("thread_id"):
                     raise ValueError("原任务未留下可以继续使用的 Codex 会话。")
+                # A follow-up on an older card must not inherit broader access
+                # from a more recent turn in this thread.
+                source = original["codex"]
                 codex.start(conv, None, instruction, job_id=operation_id, resume_thread=final["thread_id"],
-                            feedback=request, additional_context=native_context)
-                return ToolResult(content="已在原 Codex 会话开始新一轮。")
+                            feedback=request, additional_context=native_context,
+                            sandbox="read-only" if source.get("sandbox") == "read-only" else None,
+                            reviewer="user" if source.get("reviewer") == "user" else None)
+                return ToolResult(content="已提交原 Codex 会话的续聊请求。")
             job = codex.get(conv, ref["job_id"])
             job.control(operation_id, sticker_id, instruction, native_context)
         except (OSError, ValueError, RuntimeError) as exc:
@@ -2737,7 +2812,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         try:
             job = codex.get(normalize_conv_id(conversation_id), job_id)
             job.answer(thread_id, turn_id, request_id, action, answers or {})
-        except (OSError, ValueError) as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             raise ToolError(str(exc)) from exc
         return ToolResult(content="已送回 Codex。")
 
@@ -2761,7 +2836,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                 )
                 stdout, _ = await asyncio.wait_for(process.communicate(), timeout=120)
                 if process.returncode:
-                    raise ToolError("打不开系统选择窗口。")
+                    raise ToolError("打不开系统选择窗口。请检查当前 Python 的 Tk 支持和桌面会话。")
                 path = json.loads(stdout)
             except TimeoutError as error:
                 raise ToolError("选择超时，请重新打开。") from error
@@ -2794,7 +2869,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         """List saved Codex Desktop projects and their local working directories."""
         try:
             projects = await asyncio.to_thread(read_desktop_projects)
-        except (OSError, RuntimeError) as error:
+        except (OSError, RuntimeError, ValueError) as error:
             raise ToolError(f"读取 Codex 桌面项目失败：{error}") from error
         entries = []
         for project in projects:
@@ -3135,13 +3210,17 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
         })
 
     @mcp.tool(meta=APP_ONLY)
-    def chat_runtime_settings(codex_exe: str | None = None) -> ToolResult:
-        """Read runtime diagnostics or explicitly set the user's Codex executable."""
-        if codex_exe is not None:
+    def chat_runtime_settings(codex_exe: str | None = None, probe: bool = False, check_only: bool = False) -> ToolResult:
+        """Read runtime diagnostics, test a draft path or save a verified executable."""
+        value = codex_exe.strip() if codex_exe is not None else None
+        status = runtime_status(data_dir, probe=probe or value is not None, configured=value)
+        if value is not None and not check_only:
             try:
-                value = codex_exe.strip()
                 if value:
-                    value = str(validate_codex_path(value))
+                    if status["codex_error"]:
+                        raise ValueError(status["codex_error"])
+                    value = status["codex_detected"]
+                    status["codex_exe"] = value
                 with exclusive_file(data_dir / ".runtime.lock"):
                     config = load_runtime(data_dir)
                     if config.get("codex_exe", "") != value:
@@ -3150,9 +3229,7 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
                                      json.dumps(config, ensure_ascii=False, indent=2).encode("utf-8"))
             except (OSError, ValueError) as exc:
                 raise ToolError(f"保存运行环境失败：{exc}") from exc
-        status = runtime_status(data_dir)
         status["active_tasks"] = codex.active_count()
-        status["sender_online"] = sender_online(data_dir)
         status["voice_running"] = voice.process is not None and voice.process.returncode is None
         return ToolResult(content="运行环境。", structured_content=status)
 
@@ -3193,14 +3270,13 @@ def create_server(data_dir: Path, *, host_config: Path | None = None) -> FastMCP
     @mcp.tool(meta=APP_ONLY)
     def chat_sender_settings(enabled: bool | None = None) -> ToolResult:
         """读取 Codex ChatOps 后台投递设置，或在用户操作开关时更新它。"""
-        if enabled is None:
-            configured = sender_setting(host_config)
-        else:
+        if enabled is not None:
             with exclusive_file(data_dir / ".sender-settings.lock"):
-                configured = sender_setting(host_config, enabled)
-        return ToolResult(content="跨会话发送与任务回执设置。", structured_content={
-            "enabled": configured, "online": configured and sender_online(data_dir),
-        })
+                sender_setting(host_config, enabled)
+        status = sender_status(data_dir, host_config)
+        if "error" in status:
+            raise ToolError(status["error"])
+        return ToolResult(content="跨会话发送与任务回执设置。", structured_content=status)
 
     @mcp.tool(meta=APP_ONLY)
     async def chat_recall_message(conversation_id: str, message_id: str, trajectory_id: str = "", queue_only: bool = False) -> ToolResult:
@@ -3758,10 +3834,12 @@ if __name__ == "__main__":
         args.data_dir = plugin_data_dir(args.data_dir)
         LIBRARY = sticker_library(args.data_dir)
         config = host_config_path(args.data_dir)
-        if sender_setting(config):
-            recover_codex_receipts(args.data_dir)
-        run_sender(args.data_dir, deliver_thread, config, lambda: sender_setting(config),
-                   HOST_CONVERSATIONS, run_conversation_request, purge_missing_conversation)
+        try:
+            run_sender(args.data_dir, deliver_thread, config, lambda: sender_setting(config),
+                       HOST_CONVERSATIONS, run_conversation_request, purge_missing_conversation,
+                       lambda startup: recover_codex_receipts(args.data_dir, startup=startup))
+        except ToolError as exc:
+            print(f"Cannot read sender settings in {config}: {exc}", file=sys.stderr)
     elif args.data_dir:
         args.data_dir = plugin_data_dir(args.data_dir)
         environ["PLUGIN_DATA"] = str(args.data_dir)

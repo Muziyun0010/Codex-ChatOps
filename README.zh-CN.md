@@ -7,6 +7,23 @@
 > [!WARNING]
 > **版本说明（v0.1.0）**：当前 `v0.1.0` **尚未做白天/浅色主题适配**，现阶段仅完成深色主题（Dark）视觉适配；浅色主题支持将在后续版本补齐。
 
+## 安装并打开侧栏
+
+侧栏和[后台投递](https://antigravity.google/docs/sidecars/)使用 **Antigravity App**。宿主的 PATH 里要有带 pip 的 `python`（3.11+）。终端中给 `python3` 取的别名对 MCP、钩子和投递组件无效。派单还需本机的 [Codex CLI](https://learn.chatgpt.com/docs/cli) 和 App Server。普通用户无需安装 Node。
+
+1. 在您信任的这版源码中，进入包含 `plugin.json` 的目录，用 PowerShell 或 macOS/Linux 终端执行以下命令。第一条命令通过 pip 把依赖装到插件的持久化数据目录。
+
+   ```sh
+   python -B chat-app/launch.py --setup
+   agy plugin install "$PWD"
+   agy plugin list --json
+   ```
+
+   没有 `agy` 时，走[官方手动安装](https://antigravity.google/docs/plugins/)即可。将完整插件放到 `~/.gemini/config/plugins/codex-chatops/`，确认该层直接包含 `plugin.json`，在此目录运行一次上面的 `--setup`。两种安装方式任选其一。
+
+2. 在反重力 **Customizations → Installed** 中确认已启用 **Codex ChatOps**。在主窗口说「打开赛博监工，检查 Codex 登录、可用模型和回执设置，不派单」。这会用到 `chatops_chat` 和 `chatops_codex_info`。在侧栏「⋯ → 插件设置 → 运行环境」查看自动识别的路径，必要时填入您信任的可执行文件绝对路径。「检查连接」试用当前输入，「保存路径」对后续任务生效。清空并保存可恢复自动检测。
+3. 在「协作工作流 → 新任务审批人」选择由谁审批。默认由反重力助手按您的授权审查，需要亲审时选「用户本人」。需要自动唤起原会话时，开启「跨会话发送与任务回执」。组件未上线前请在侧栏查看审批卡片和结果。第一次可试「让 Codex 以只读权限阅读当前项目的 README，概括构建步骤」。
+
 ## 界面预览（深色主题）
 
 | 赛博点阵侧边栏与指令输入 | 玻璃拟态资料与人设抽屉 |
@@ -21,13 +38,22 @@
 | :---: |
 | <img src="./assets/preview-dark-chat.webp" alt="小狼的深色聊天界面，点阵背景与蓝色气泡" width="360" /> |
 
-## 环境依赖与安装配置
+## 排障与可选功能
 
-- **Python 运行环境（必选）**：Python 3.11+（需保证插件宿主可直接调用 `python`），在插件目录运行：
-  ```bash
-  python chat-app/launch.py --setup
-  ```
-  依赖安装在持久化插件数据目录，不修改系统 Python。已有可用环境仍可继续使用。运行 `python chat-app/launch.py --doctor` 或打开「插件设置 → 运行环境」可查看实际解释器、依赖版本和 Codex 路径。
+如果面板打不开，在任意目录运行下面的命令检查已安装版本。安装位置不同时，使用 `agy plugin list --json` 返回的 `path`。
+
+```sh
+python -B -S "$HOME/.gemini/config/plugins/codex-chatops/chat-app/launch.py" --doctor
+```
+
+- **启动失败**时先看 `issues`。检查 `python_on_path` 和 `python`，缺依赖时用输出的 `setup_command`。只有 `python3` 的环境可先用它跑诊断，宿主启动仍需 `python`。诊断失败会返回非零退出码，检查过程不安装软件、不派单。
+- **未登录**时，在 Windows PowerShell 或 macOS/Linux 终端运行输出的 `login_command`，再检查真实模型 ID 和推理档。保存的路径优先于 `CODEX_EXE` 和自动检测。Windows 请选择实际的 `codex.exe`。账户或历史不对时，核对 `codex_home`。
+- **后台已开启但未上线**时，查看 `sender.logs` 指向的宿主日志和 `codex-chatops/chat-sender` 组件状态。反重力负责提供 `agentapi` 和会话环境，无需手动启动 Sidecar。未开启后台投递仍能使用侧栏。
+- **未启动**时按提示检查项目权限，或回到持有写入锁的原客户端。**结果未确认**或**送达未确认**时先核对原线程，避免重复执行。「已送达」表示接口接收成功。
+- **平台范围**以 Windows、Python 3.13 为主。WSL Ubuntu 只核过命令行诊断，macOS、Linux 宿主尚未验收。文件选择器需要 Tk 和图形会话。`dispatch --project` 的桌面唤醒和通知音仅支持 Windows。
+
+### 可选功能
+
 - **前端界面构建（可选，修改 UI 源码时使用）**：仓库已内置打包产物 `chat-app/dist/chat-app.html`。如需重新构建前端：
   ```bash
   cd chat-app/ui
@@ -35,8 +61,8 @@
   npm run build
   ```
 - **表情包图库（可选）**：默认读取 `<PLUGIN_DATA>/stickers`，也可通过环境变量 `CHATOPS_STICKER_LIBRARY` 指定自定义图库目录（缓存位于 `<图库目录>/.cache`）。
-- **Codex 协作（核心能力）**：本机需安装并登录 Codex CLI / App Server 才能派单、审批及审计会话（会话与状态数据读取自 `~/.codex/`）。
 - **本地语音合成与播报（可选）**：如需启用语音播报，需在 `<PLUGIN_DATA>/voice-runtime` 准备本地 GPT-SoVITS 推理环境与模型权重，并确保 `ffmpeg` 在系统 `PATH` 中（或通过环境变量 `FFMPEG_PATH` 指定可执行文件路径）。
+  在 `<PLUGIN_DATA>/silverwolf-pronunciations.json` 可追加或覆盖整词读音，例如 `{"长上下文":["chang2","shang4","xia4","wen2"]}`。每字一个带声调数字的音节（轻声为 5），最少两个汉字。保存文件后由下一次启动的语音进程读取，不更改显示文字。
 
 ## 目录内容
 
@@ -46,12 +72,12 @@
 - `mcp_config.json` 和 `chat-app/` 提供侧边栏聊天室（`codex-chatops_chat` / `chatops_chat`），支持逐条短气泡、表情包、语音播报、侧栏回复与中/英界面语言切换。点头像进入「编辑资料」，可以修改显示名、头像和日常人设。人设从保存后的下一轮对话开始生效。
 - `skills/codex-overseer/SKILL.md`：涵盖原生事件派单、会话记录审计、方案与代码审查，以及编写派活单和打回指令。
 - `skills/codex-overseer/references/review-checklist.md`：Codex 常见偷懒与架构坏味道对照清单。
-- `skills/codex-overseer/scripts/parse_codex_session.py`：零依赖 Python 桥接与审计脚本：
+- `skills/codex-overseer/scripts/parse_codex_session.py` 负责历史审计与 App Server 操作。读取 `CODEX_HOME`（默认 `~/.codex`），索引目录可用 `CODEX_SQLITE_HOME` 指定。自定义索引文件可用 `CODEX_STATE_DB` 指定完整路径。
   - `projects`：列出 Codex 桌面端已保存的本机项目、项目 ID 和工作目录。
-  - `list`：只读查询 `~/.codex/state_5.sqlite`，按项目列出活跃与归档会话。
-  - `inspect`：按 UUID / 前缀 / `latest` 解析 `rollout-*.jsonl`（支持 `--since-bytes` 增量验收与 `--tools` 抓包审计）。
+  - `list` 只读查询 `state_5.sqlite`，按项目列出活跃与归档会话。
+  - `inspect` 按 UUID、前缀或 `latest` 解析 `.jsonl` 和 `.jsonl.zst` 记录。`--since-bytes` 以解压后的字节数为准，`--tools` 显示工具调用。Python 3.14 以下由 `--setup` 安装 `backports.zstd`。
   - `dispatch --project`：按项目名或 ID 新开桌面会话并发送工单，返回会话链接和线程 ID。多目录项目可用 `--cwd` 选择登记目录。
-  - `dispatch --thread`：把工单或打回指令入队到已有 Codex 桌面会话。
+  - `dispatch --thread` 将工单发到已有会话，用 UUID、唯一前缀或 `latest --cwd <准确项目目录>` 定位。可先用 `--dry-run` 核对目标。
   - `spawn` 通过本机 Codex app-server 启动或续接非交互任务，在同一连接输出结构化执行事件。
   - `events <线程 UUID>` 通过官方共享 app-server 订阅已加载线程，显示订阅后的事件。审批由原客户端处理。
   - `watch` 按字节偏移等候旧会话日志中的回复或结束标记，供历史审计使用。
@@ -74,9 +100,15 @@
 
 ## 更新插件
 
-更新或重启前先结束正在运行的 Codex 任务，保留插件名与数据目录。通过反重力原有插件安装/更新方式替换源码；依赖清单变化时重新执行上述 setup 命令。依赖目录按 Python ABI、系统与依赖清单区分，不覆盖旧运行库。工作流、资料、聊天历史、独立任务记录和运行环境配置保存在 `PLUGIN_DATA`。首次升级到此存储结构前须结束任务，并完整重载 MCP 与 Sidecar；旧任务记录会迁移且保留原 ID。正常关闭 MCP 时会回收其持有的 Codex 连接；没有收到任务结束事件时记录为结果未确认。不支持跨 MCP 重启持续执行；未结束的任务只记录为结果未确认。
+更新前先结束活动任务，保留插件名 `codex-chatops`，备份诊断中 `data_dir` 指向的数据目录。[宿主更新会替换插件源码](https://antigravity.google/docs/build-plugins/)，工作流、资料、聊天历史、独立任务记录和运行环境配置保存在 `PLUGIN_DATA`。外置图库需另行保留。
+
+沿用原安装方式更新。更换 Python 或依赖清单变化时，从新版目录重新运行 `--setup`，**本次新增压缩历史依赖也需要这一步**。运行库按 Python ABI、系统与依赖清单分开存放。然后一并重载 MCP 和已启用的 Sidecar，再跑 `--doctor`。迁移保留任务 ID。重启会关闭本服务持有的连接，失联任务能匹配原生终态时恢复回执，其余标为结果未确认，不自动重派。
 
 ## 在聊天里直接使用 Codex
+
+用「＋ → 引用项目」按名称或目录筛选本机项目，也能直接选文件夹。工作流编辑页可展开长指令，在设置页签之间切换会保留未保存的输入。「恢复预设」只替换编辑中的指令，保存后才生效。
+
+点任务回执的送达标记或异常提示可以查看执行记录，展开「任务与线程编号」可复制派单、线程和轮次 ID。记录读取失败时，「重试」只重读记录。服务重启后仅展示持久化的回执证据。
 
 在「⋯ → 插件设置 → 协作工作流」可以编辑分工、派单、模型选择、审查、验收及反馈规则。原赛博监工工作流作为默认预设保留。默认回复位置（聊天侧栏或反重力主窗）、新任务审批人和上下文提醒阈值可分别配置。自定义内容保存在 `PLUGIN_DATA/workflow.json`，不写入插件源码。配置在下一次 Agent 调用生效，不影响已经运行的任务和授权。详见 [架构与迁移说明](docs/architecture.md)。
 

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "codex": {
+      "command": "python",
+      "args": ["-S", "-B", "${PLUGIN_ROOT}/chat-app/launch.py", "--codex-mcp", "--data-dir=${PLUGIN_DATA}"]
+    }
+  }
+}

@@ -13,6 +13,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "chat-app"))
 from runtime_paths import plugin_data_dir
+from storage import atomic_write
 from workflow_config import load_workflow, workflow_instruction
 
 MAX_STATE_ENTRIES = 100
@@ -178,12 +179,9 @@ def save_state(path: Path, state: dict[str, str]) -> None:
         if len(state) > MAX_STATE_ENTRIES:
             keys = list(state.keys())[-MAX_STATE_ENTRIES:]
             state = {k: state[k] for k in keys}
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-        tmp.replace(path)
-    except OSError:
-        pass
+        atomic_write(path, json.dumps(state, ensure_ascii=False).encode("utf-8"))
+    except OSError as exc:
+        print(f"Cannot save context reminder state: {exc}", file=sys.stderr)
 
 
 def main() -> int:
@@ -198,7 +196,14 @@ def main() -> int:
         return emit([])
 
     transcript = resolve_transcript(hook_input)
-    workflow = load_workflow(plugin_data_dir())
+    try:
+        workflow = load_workflow(plugin_data_dir())
+    except (OSError, ValueError) as exc:
+        print(f"Cannot load Codex ChatOps workflow: {exc}", file=sys.stderr)
+        return emit([{"systemMessage": {
+            "systemMessage": "本次未能读取用户的 Codex ChatOps 工作流，不能依据旧配置自行派单或审批。",
+            "metadata": {"user_markdown": "赛博监工无法读取协作配置。请运行 `--doctor` 检查 `workflow.json`。"},
+        }}])
     steps = profile_updates(transcript, str(hook_input.get("conversationId") or "").strip(), workflow)
     limit = workflow["context_limit"]
     if not limit or not transcript or int(hook_input.get("invocationNum") or 1) != 1:
@@ -245,7 +250,8 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         raise SystemExit(main())
-    except Exception:
+    except Exception as exc:
+        print(f"Codex ChatOps invocation hook: {exc}", file=sys.stderr)
         sys.stdout.write("{}")
         sys.stdout.flush()
         raise SystemExit(0)

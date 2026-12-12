@@ -10,9 +10,11 @@ def conversation_arguments(event):
     names = {"chatops_chat", "chatops_codex", "chatops_review"}
     wrapped = call.get("name") == "call_mcp_tool" and args.get("ServerName") == "codex-chatops_chat"
     name = args.get("ToolName") if wrapped else call.get("name", "").removeprefix("mcp_codex-chatops_chat_")
-    if name not in names or (not cid and name != "chatops_review"):
+    if name not in names:
         return {}
-    cid = cid or ""  # An unbound review cannot act on a conversation supplied by the model.
+    # An unbound panel may open, but no write, dispatch or approval can use
+    # a conversation ID supplied by the model when the host has none.
+    cid = cid or ""
     if not wrapped:
         return {"conversation_id": cid} if args.get("conversation_id") != cid else {}
     raw = args.get("Arguments", {})

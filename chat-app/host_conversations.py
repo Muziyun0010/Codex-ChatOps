@@ -20,7 +20,7 @@ def _host_endpoint():
                 hub = json.loads(path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 continue
-            if hub.get("pid") == parent and hub.get("httpPort") and hub.get("csrfToken"):
+            if isinstance(hub, dict) and hub.get("pid") == parent and hub.get("httpPort") and hub.get("csrfToken"):
                 address = f"127.0.0.1:{hub['httpPort']}"
                 token = hub["csrfToken"]
                 break
@@ -45,7 +45,10 @@ def host_call(method, body, *, timeout=8):
             if response.status != 200:
                 action = "撤回" if method in {"RevertToCascadeStep", "DeleteQueuedUserInputStep"} else "读取会话数据"
                 raise ValueError(f"反重力未接受{action}（HTTP {response.status}）。")
-            return json.loads(response.read() or b"{}")
+            data = json.loads(response.read() or b"{}")
+            if not isinstance(data, dict):
+                raise ValueError("反重力返回的消息格式无效。")
+            return data
     except HTTPException as error:
         raise OSError("反重力的响应不完整。") from error
 
@@ -62,6 +65,8 @@ def request(method, body, *, timeout=4):
         })
         response = conn.getresponse()
         data = json.loads(response.read())
+        if not isinstance(data, dict):
+            raise ValueError("反重力返回的会话数据格式无效。")
         if response.status == 404 and method in ("GetConversation", "DeleteConversation") and data.get("code") == "not_found":
             return None
         if response.status != 200:
@@ -74,7 +79,11 @@ def request(method, body, *, timeout=4):
 
 
 def describe(item):
+    if not isinstance(item, dict) or not item.get("id"):
+        raise ValueError("反重力返回的会话标识无效。")
     annotations, state, meta = (item.get(k, {}) for k in ("annotations", "state", "metadata"))
+    if not all(isinstance(value, dict) for value in (annotations, state, meta)):
+        raise ValueError("反重力返回的会话状态无效。")
     return {"id": item["id"], "preview": annotations.get("title") or state.get("summary") or "新会话",
             "updated_at": state.get("updateTime") or meta.get("createTime", ""),
             "project_id": meta.get("projectId", ""),
@@ -87,7 +96,7 @@ def get_conversation(conversation_id, *, timeout=4):
     if result is None:
         return None
     item = result.get("conversation", result)
-    if item.get("id") != conversation_id:
+    if not isinstance(item, dict) or item.get("id") != conversation_id:
         raise ValueError("反重力返回的会话不匹配。")
     return item
 

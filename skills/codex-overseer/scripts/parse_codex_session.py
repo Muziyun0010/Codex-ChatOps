@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from contextlib import contextmanager
 import ctypes
 from ctypes import wintypes
 import datetime as dt
@@ -20,12 +21,12 @@ import time
 from typing import Any
 from uuid import UUID, uuid4
 
-from codex_app_server import codex_app_server, find_codex_exe, run_turn
+from codex_app_server import CodexDispatchError, CodexRequestError, codex_app_server, find_codex_exe, list_pages, run_turn
+from runtime_paths import CODEX_HOME
 
-CODEX_HOME = Path.home() / ".codex"
 DEFAULT_SESSIONS_DIR = CODEX_HOME / "sessions"
 DEFAULT_ARCHIVED_DIR = CODEX_HOME / "archived_sessions"
-DEFAULT_STATE_DB = CODEX_HOME / "state_5.sqlite"
+DEFAULT_STATE_DB = Path(os.environ.get("CODEX_SQLITE_HOME") or CODEX_HOME).expanduser() / "state_5.sqlite"
 
 BOILERPLATE_PREFIXES = (
     "<environment_context>",
@@ -79,11 +80,53 @@ def extract_message_text(content: Any) -> str:
     return "\n".join(parts).strip()
 
 
+def rollout_path(path: Path) -> Path:
+    """Codex can keep the plain path in the index after compressing an idle rollout."""
+    plain = path.with_suffix("") if path.name.endswith(".jsonl.zst") else path
+    if plain.suffix != ".jsonl" or plain.is_file():
+        return plain
+    compressed = plain.with_suffix(".jsonl.zst")
+    return compressed if compressed.is_file() else plain
+
+
+def rollout_files(root: Path, pattern: str):
+    for path in root.rglob(pattern + "*"):
+        if path.suffix == ".jsonl" or (path.name.endswith(".jsonl.zst") and not path.with_suffix("").is_file()):
+            yield path
+
+
+@contextmanager
+def open_rollout(path: Path):
+    path = rollout_path(path)
+    if not path.name.endswith(".jsonl.zst"):
+        with path.open("rb") as stream:
+            yield stream
+        return
+    try:
+        if sys.version_info >= (3, 14):
+            from compression import zstd
+        else:
+            from backports import zstd
+    except ImportError as exc:
+        raise OSError("读取 .jsonl.zst 需要 Zstandard 支持，请运行 chat-app/launch.py --setup。") from exc
+    try:
+        with zstd.open(path, "rb") as stream:
+            yield stream
+    except (EOFError, zstd.ZstdError) as exc:
+        raise OSError(f"无法解压 Codex 会话记录：{path}") from exc
+
+
+def rollout_size(path: Path) -> int:
+    # Offsets count JSONL bytes, even after Codex materializes a resumed thread.
+    with open_rollout(path) as stream:
+        return stream.seek(0, os.SEEK_END)
+
+
 def query_threads_db(db_path: Path, cwd_filter: str = "", include_archived: bool = False,
                      *, thread_id: str = "") -> list[dict[str, Any]] | None:
     if not db_path.is_file():
         return None
-    uri = f"file:{db_path.as_posix()}?mode=ro"
+    uri = db_path.absolute().as_uri() + "?mode=ro"
     conn = None
     try:
         conn = sqlite3.connect(uri, uri=True, timeout=3.0)
@@ -102,8 +145,8 @@ def query_threads_db(db_path: Path, cwd_filter: str = "", include_archived: bool
             params.append(f"%{cwd_filter.casefold()}%")
         sql += " ORDER BY updated_at DESC"
         rows = []
-        for tid, title, cwd, archived, updated_at, rollout_path in conn.execute(sql, params):
-            rp = Path(strip_win_prefix(rollout_path or ""))
+        for tid, title, cwd, archived, updated_at, stored_path in conn.execute(sql, params):
+            rp = rollout_path(Path(strip_win_prefix(stored_path or "")))
             try:
                 file_stat = rp.stat()
             except OSError as exc:
@@ -137,8 +180,9 @@ def quick_summary(path: Path) -> dict[str, Any]:
     cwd = ""
     session_id = ""
     title = None
-    with path.open(encoding="utf-8", errors="replace") as fh:
-        for line in fh:
+    with open_rollout(path) as fh:
+        for raw in fh:
+            line = raw.decode("utf-8", errors="replace")
             if '"session_meta"' not in line and (title is not None or not any(
                 k in line for k in ('"user_message"', '"role":"user"', '"role": "user"')
             )):
@@ -162,6 +206,8 @@ def quick_summary(path: Path) -> dict[str, Any]:
                 txt = extract_message_text(p.get("content"))
                 if txt:
                     title = clean_text(txt)
+            if session_id and title:
+                break
 
     stat = path.stat()
     return {
@@ -180,7 +226,7 @@ def session_summaries(args, include_archived, name=""):
     roots = [Path(args.sessions_dir)]
     if include_archived:
         roots.append(DEFAULT_ARCHIVED_DIR)
-    paths = (path for root in roots for path in root.rglob("*.jsonl"))
+    paths = (path for root in roots for path in rollout_files(root, "*.jsonl"))
     cwd = (args.cwd or "").casefold()
     for path in sorted(paths, key=lambda p: p.stat().st_mtime, reverse=True):
         if name and name not in str(path).casefold():
@@ -215,26 +261,43 @@ def cmd_list(args: argparse.Namespace) -> int:
     return 0
 
 
-def resolve_target(target: str, args: argparse.Namespace) -> dict[str, Any] | None:
-    candidate = Path(strip_win_prefix(target))
-    if candidate.is_file():
-        return quick_summary(candidate)
+def resolve_target(target: str, args: argparse.Namespace, *, dispatch=False) -> dict[str, Any] | None:
+    if not dispatch:
+        candidate = rollout_path(Path(strip_win_prefix(target)))
+        if candidate.is_file():
+            return quick_summary(candidate)
 
     # Search both active and archived when inspecting an explicit ID or filename
     needle = target.casefold()
+    if dispatch:
+        if needle == "latest":
+            if not args.cwd or not Path(args.cwd).is_dir():
+                raise ValueError("向 latest 派单需要 --cwd 指定存在的项目目录。")
+        elif not re.fullmatch(r"[0-9a-f][0-9a-f-]*", needle):
+            raise ValueError("请指定 Codex 线程 UUID 或唯一前缀。")
     include_archived = needle != "latest" or getattr(args, "archived", False)
-    db_rows = query_threads_db(Path(args.state_db), cwd_filter=args.cwd or "", include_archived=include_archived)
+    scope = Path(args.cwd).resolve() if dispatch and args.cwd else None
+    db_rows = query_threads_db(Path(args.state_db), cwd_filter="" if scope else args.cwd or "", include_archived=include_archived)
+    if dispatch:
+        if needle == "latest":
+            if db_rows is None:
+                raise ValueError("无法读取 Codex 索引，请使用明确的线程 ID。")
+            return next((row for row in db_rows if row["exists"] and row["cwd"] and Path(row["cwd"]) == scope), None)
+        rows = db_rows if db_rows is not None else session_summaries(args, include_archived, needle)
+        matches = [row for row in rows if row["id"].casefold().startswith(needle)
+                   and (scope is None or row["cwd"] and Path(row["cwd"]) == scope)]
+        if len(matches) > 1:
+            raise ValueError("该前缀匹配多个 Codex 会话，请用完整线程 UUID。")
+        return matches[0] if matches else None
     if db_rows is not None:
         if needle == "latest":
             return next((row for row in db_rows if row["exists"]), None)
         for row in db_rows:
-            if (
-                row["id"].casefold().startswith(needle)
-                or needle in str(row["path"]).casefold()
-                or needle in row["title"].casefold()
-            ):
-                if row["exists"]:
-                    return row
+            if row["exists"] and row["id"].casefold().startswith(needle):
+                return row
+        for row in db_rows:
+            if row["exists"] and (needle in str(row["path"]).casefold() or needle in row["title"].casefold()):
+                return row
 
     return next(session_summaries(args, include_archived, "" if needle == "latest" else needle), None)
 
@@ -287,7 +350,7 @@ class RolloutAudit:
 
     def read(self, *, live: bool = False) -> list[tuple[str, str]]:
         signals = []
-        with self.path.open("rb") as stream:
+        with open_rollout(self.path) as stream:
             stream.seek(self.offset)
             for line in stream:
                 if live and not line.endswith(b"\n"):
@@ -400,7 +463,7 @@ def read_thread_messages(thread_id: str) -> list[tuple[str, str]]:
     rows = query_threads_db(db_path, include_archived=True, thread_id=thread_id) or []
     indexed_paths = (row["path"] for row in rows if row["exists"])
     pattern = f"rollout-*-{thread_id}.jsonl"
-    stored_paths = chain.from_iterable(root.rglob(pattern) for root in (sessions, DEFAULT_ARCHIVED_DIR))
+    stored_paths = chain.from_iterable(rollout_files(root, pattern) for root in (sessions, DEFAULT_ARCHIVED_DIR))
     for path in chain(indexed_paths, stored_paths):
         audit = RolloutAudit(path)
         try:
@@ -424,22 +487,38 @@ def cmd_inspect(args: argparse.Namespace) -> int:
 
 
 def desktop_projects(request) -> list[dict]:
-    projects = []
-    cursor = None
-    while True:
-        page = request("project/list", {"limit": 100, "cursor": cursor})
-        projects.extend(page["data"])
-        cursor = page.get("nextCursor")
-        if not cursor:
-            return projects
+    return list(list_pages(request, "project/list"))
 
 
 def read_desktop_projects() -> list[dict]:
     exe = find_codex_exe()
     if exe is None:
-        raise FileNotFoundError("未找到本机 codex.exe。")
+        raise FileNotFoundError("未找到 Codex CLI，请在插件设置 → 运行环境中指定可执行文件。")
     with codex_app_server(exe) as client:
         return desktop_projects(client.request)
+
+
+def read_git_worktrees(cwd: Path) -> list[dict] | None:
+    """Discover existing Git checkouts without creating or changing any of them."""
+    try:
+        # Never let a Git launcher inherit the MCP server's active stdin pipe.
+        result = subprocess.run(["git", "worktree", "list", "--porcelain", "-z"], cwd=cwd,
+                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                                text=True, encoding="utf-8", timeout=5,
+                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except (OSError, subprocess.TimeoutExpired, UnicodeError):
+        return None
+    if result.returncode:
+        return None
+    worktrees = []
+    for record in result.stdout.split("\0\0"):
+        fields = dict((key, value) for field in record.split("\0") if field
+                      for key, _, value in [field.partition(" ")])
+        if ("worktree" in fields and "bare" not in fields and "prunable" not in fields
+                and Path(fields["worktree"]).is_dir()):
+            worktrees.append({"cwd": fields["worktree"], "branch": fields.get("branch", "").removeprefix("refs/heads/"),
+                              "head": fields.get("HEAD", ""), "locked": "locked" in fields})
+    return worktrees
 
 
 def cmd_projects(_args: argparse.Namespace) -> int:
@@ -485,7 +564,7 @@ def choose_desktop_project(projects: list[dict], target: str, root_override: str
 def dispatch_new_project_thread(args: argparse.Namespace, message: str) -> int:
     exe = find_codex_exe()
     if not exe:
-        print("错误：未找到本机 codex.exe。", file=sys.stderr)
+        print("错误：未找到本机 Codex CLI。", file=sys.stderr)
         return 1
     title = clean_text(args.title or message.strip().splitlines()[0])[:100] or "Codex ChatOps 派单"
     thread_id = ""
@@ -509,7 +588,7 @@ def dispatch_new_project_thread(args: argparse.Namespace, message: str) -> int:
             # Naming an empty thread persists its project assignment before handing it to Desktop.
             client.request("thread/name/set", {"threadId": thread_id, "name": title})
             rollout = Path(thread["path"])
-            before_bytes = rollout.stat().st_size
+            before_bytes = rollout_size(rollout)
 
         # Queue from a fresh connection. A loaded idle thread would consume its queue here.
         with codex_app_server(exe) as client:
@@ -539,7 +618,7 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
     if args.project is not None:
         return dispatch_new_project_thread(args, message)
 
-    meta = resolve_target(args.thread, args)
+    meta = resolve_target(args.thread, args, dispatch=True)
     if not meta or not meta.get("id"):
         print(f"错误：在 state_5.sqlite 中未找到会话 {args.thread!r}。", file=sys.stderr)
         return 1
@@ -549,10 +628,10 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
 
     exe = find_codex_exe()
     if not exe:
-        print("错误：未找到本机 codex.exe。", file=sys.stderr)
+        print("错误：未找到本机 Codex CLI。", file=sys.stderr)
         return 1
 
-    before_bytes = meta["path"].stat().st_size if meta["exists"] else 0
+    before_bytes = rollout_size(meta["path"]) if meta["exists"] else 0
     cmd = [str(exe), "queue", "--thread", meta["id"], "--message", message]
     print(f"TARGET THREAD: {meta['id']}")
     print(f"CWD:           {meta['cwd']}")
@@ -566,13 +645,17 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         print(message[:500])
         return 0
 
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    try:
+        proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    except subprocess.TimeoutExpired:
+        print("入队超时，结果未确认。请先核对目标线程，避免重复派单。", file=sys.stderr)
+        return 124
     if proc.stdout.strip():
         print("STDOUT:", proc.stdout.strip())
     if proc.stderr.strip():
         print("STDERR:", proc.stderr.strip())
     if proc.returncode != 0:
-        print(f"派单失败（exit={proc.returncode}）。", file=sys.stderr)
+        print(f"未确认入队（exit={proc.returncode}）。请先核对目标线程再重试。", file=sys.stderr)
         return proc.returncode
 
     print(f"已入队。使用共享 app-server 的桌面可订阅后续事件：events {meta['id']}")
@@ -616,7 +699,7 @@ def cmd_events(args: argparse.Namespace) -> int:
 def cmd_spawn(args: argparse.Namespace) -> int:
     exe = find_codex_exe()
     if not exe:
-        print("错误：未找到本机 codex.exe。", file=sys.stderr)
+        print("错误：未找到本机 Codex CLI。", file=sys.stderr)
         return 1
 
     thread_id = ""
@@ -625,7 +708,7 @@ def cmd_spawn(args: argparse.Namespace) -> int:
         try:
             thread_id = str(UUID(args.resume))
         except ValueError:
-            meta = resolve_target(args.resume, args)
+            meta = resolve_target(args.resume, args, dispatch=True)
             if not meta:
                 print("未找到要续聊的会话。", file=sys.stderr)
                 return 1
@@ -633,9 +716,11 @@ def cmd_spawn(args: argparse.Namespace) -> int:
         try:
             with codex_app_server(exe) as client:
                 thread = client.request("thread/read", {"threadId": thread_id, "includeTurns": False})["thread"]
-            cwd = Path(thread["cwd"])
-            path = Path(thread["path"]) if thread.get("path") else None
-            before_bytes = path.stat().st_size if path and path.is_file() else 0
+            cwd = Path(strip_win_prefix(thread["cwd"]))
+            if thread["id"] != thread_id or (args.cwd and Path(args.cwd).resolve() != cwd.resolve()):
+                raise ValueError("Codex 线程或原工作目录与续聊目标不符。")
+            path = rollout_path(Path(thread["path"])) if thread.get("path") else None
+            before_bytes = rollout_size(path) if path and path.is_file() else 0
         except (OSError, RuntimeError) as exc:
             print(f"读取会话失败：{exc}", file=sys.stderr)
             return 1
@@ -646,10 +731,11 @@ def cmd_spawn(args: argparse.Namespace) -> int:
             return 2
     mode = "spawn (resume)" if thread_id else "spawn (new)"
     if args.dry_run:
-        print(f"MODE: {mode}\nCWD: {cwd}\nDRY-RUN: Codex app-server，未启动任务。")
+        print(f"MODE: {mode}\nCWD: {cwd}\nSANDBOX: {args.sandbox or 'Codex default'}\nDRY-RUN: Codex app-server，未启动任务。")
         return 0
 
-    def started(thread, pid):
+    def started(response, pid):
+        thread = response["thread"]
         payload = {"mode": mode, "pid": pid, "thread_id": thread["id"], "cwd": str(cwd),
                    "rollout_path": thread.get("path") or "", "before_bytes": before_bytes}
         if args.meta_file:
@@ -673,8 +759,11 @@ def cmd_spawn(args: argparse.Namespace) -> int:
 
     try:
         status = run_turn(exe, cwd=cwd, thread_id=thread_id, message=args.message, model=args.model,
-                          reasoning=args.reasoning, sandbox=args.sandbox if not thread_id else "",
+                          reasoning=args.reasoning, sandbox=args.sandbox,
                           started=started, receive=receive, interactive=False)
+    except (CodexDispatchError, CodexRequestError) as error:
+        print(f"Codex 未启动本轮任务：{error}", file=sys.stderr)
+        return 1
     except (OSError, RuntimeError) as error:
         print(f"Codex 任务未确认完成：{error}", file=sys.stderr)
         return 1
@@ -715,8 +804,9 @@ def cmd_watch(args: argparse.Namespace) -> int:
             return 124
         info = json.loads(meta_path.read_text(encoding="utf-8-sig"))
         rp = Path(info["rollout_path"])
-        while time.monotonic() < deadline and not rp.is_file():
+        while time.monotonic() < deadline and not rollout_path(rp).is_file():
             time.sleep(0.2)
+        rp = rollout_path(rp)
         if not rp.is_file():
             print(f"未找到 rollout 文件：{rp}", file=sys.stderr)
             return 1
@@ -738,13 +828,24 @@ def cmd_watch(args: argparse.Namespace) -> int:
             return 1
 
     path = meta["path"]
-    audit = RolloutAudit(path, path.stat().st_size if start_offset < 0 else start_offset)
+    audit = RolloutAudit(path, rollout_size(path) if start_offset < 0 else start_offset)
+    compressed_version = path.stat().st_mtime_ns if start_offset < 0 and path.suffix == ".zst" else None
     replies = completions = 0
     last_reply = last_completion = ""
     settle_deadline = None
 
     while time.monotonic() < deadline:
-        if path.is_file() and path.stat().st_size > audit.offset:
+        # Compressed snapshots are immutable. A resumed writer appends to the plain sibling.
+        audit.path = rollout_path(path)
+        try:
+            stamp = audit.path.stat()
+        except FileNotFoundError:
+            stamp = None
+        changed = stamp and stamp.st_size > audit.offset
+        if stamp and audit.path.suffix == ".zst":
+            changed = compressed_version != stamp.st_mtime_ns
+            compressed_version = stamp.st_mtime_ns
+        if changed:
             for kind, label in audit.read(live=True):
                 if kind == "reply":
                     replies += 1
@@ -815,7 +916,7 @@ def build_parser() -> argparse.ArgumentParser:
     target = p_disp.add_mutually_exclusive_group(required=True)
     target.add_argument("--thread", help="Active thread UUID or prefix (or 'latest' with --cwd)")
     target.add_argument("--project", help="Saved project name or ID in which to create a new Desktop thread")
-    p_disp.add_argument("--cwd", default="", help="Project root for --project, or cwd filter for --thread latest")
+    p_disp.add_argument("--cwd", default="", help="Project root for --project, or exact directory for --thread latest")
     p_disp.add_argument("--title", default="", help="Optional title for a new Desktop thread")
     p_disp.set_defaults(func=cmd_dispatch)
 
@@ -823,9 +924,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_spawn.add_argument("--cwd", default="", help="Project working directory (required for new session)")
     p_spawn.add_argument("--resume", default="", help="Existing thread UUID or prefix to resume instead of creating a new one")
     p_spawn.add_argument("--meta-file", default="", help="Optional JSON path to publish thread_id/rollout_path/before_bytes once started")
-    p_spawn.add_argument("--model", default="", help="Optional model slug (gpt-6.2-sol for routine, gpt-6.2-astra for complex)")
-    p_spawn.add_argument("--reasoning", default="", help="Optional model_reasoning_effort override (low/medium/high/xhigh/ultra/max)")
-    p_spawn.add_argument("--sandbox", default="", choices=("", "read-only", "workspace-write", "danger-full-access"), help="Optional sandbox override for new session")
+    p_spawn.add_argument("--model", default="", help="Model ID from chatops_codex_info or launch.py --doctor")
+    p_spawn.add_argument("--reasoning", default="", help="Reasoning effort supported by the chosen model")
+    p_spawn.add_argument("--sandbox", default="", choices=("", "read-only", "workspace-write", "danger-full-access"), help="Sandbox override for a new or resumed session")
     p_spawn.add_argument("--skip-git-repo-check", action="store_true", help=argparse.SUPPRESS)
     p_spawn.set_defaults(func=cmd_spawn)
 
@@ -866,8 +967,15 @@ def main() -> int:
                 parser.error(f"无法读取派单文件：{error}")
         if not args.message.strip():
             parser.error("必须通过 --message 或 --message-file 提供非空指令。")
-    return args.func(args)
+    try:
+        return args.func(args)
+    except (OSError, ValueError, sqlite3.Error) as exc:
+        print(f"错误：{exc}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
+    from launch import activate_dependencies
+    from runtime_paths import plugin_data_dir
+    activate_dependencies(plugin_data_dir())
     raise SystemExit(main())

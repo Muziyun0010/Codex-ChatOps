@@ -85,6 +85,18 @@ def native_event(message, diffs=False):
     return event
 
 
+class CodexRequestError(RuntimeError):
+    """An explicit JSON-RPC rejection, as opposed to a lost response."""
+
+    def __init__(self, method, error):
+        self.method = method
+        super().__init__(f"{method}：{error['message']}")
+
+
+class CodexDispatchError(RuntimeError):
+    """The client stopped before sending turn/start."""
+
+
 class CodexConnection:
     def __init__(self, process, stream, observer, diffs=False):
         self.process = process
@@ -97,6 +109,7 @@ class CodexConnection:
         self.request_lock = Lock()
         self.close_lock = Lock()
         self.request_id = 0
+        self.read_error = ""
         self.reader = Thread(target=self.read, daemon=True)
         self.reader.start()
 
@@ -158,8 +171,8 @@ class CodexConnection:
                     self.events.put(event)
                 elif "id" in message and not self.observer:
                     self.send({"id": message["id"], "error": {"code": -32601, "message": "Unsupported client request"}})
-        except (OSError, ValueError, RuntimeError):
-            pass
+        except (OSError, ValueError, RuntimeError, KeyError, TypeError, AttributeError) as exc:
+            self.read_error = f"读取 Codex 应答失败（{type(exc).__name__}）：{str(exc)[:200]}"
         finally:
             with suppress(OSError, ValueError):
                 self.process.stdout.close()
@@ -175,9 +188,13 @@ class CodexConnection:
             except Empty as error:
                 raise RuntimeError(f"Codex app-server 调用 {method} 超时。") from error
             if response is None or response["id"] != self.request_id:
+                if self.read_error:
+                    raise RuntimeError(self.read_error)
+                if (code := self.process.poll()) is not None:
+                    raise RuntimeError(f"Codex app-server 在应答 {method} 前退出（退出码 {code}）。请核对 Codex 路径和版本。")
                 raise RuntimeError(f"Codex app-server 未返回 {method} 的应答。")
             if "error" in response:
-                raise RuntimeError(f"{method}：{response['error']['message']}")
+                raise CodexRequestError(method, response["error"])
             return response["result"]
 
 
@@ -209,6 +226,43 @@ def codex_app_server(exe: Path, *, stream=False, shared=False, cwd=None, diffs=F
         client.close()
 
 
+def list_pages(request, method, **params):
+    cursors = set()
+    while True:
+        page = request(method, {**params, "limit": 100})
+        yield from page["data"]
+        cursor = page.get("nextCursor")
+        if not cursor:
+            return
+        if cursor in cursors:
+            raise RuntimeError(f"Codex {method} 返回了重复的分页游标。")
+        cursors.add(cursor)
+        params["cursor"] = cursor
+
+
+def inspect_codex(exe: Path, cwd=None):
+    """Inspect native authentication and picker-visible models without starting a turn."""
+    with codex_app_server(exe, cwd=cwd) as client:
+        account = client.request("account/read", {"refreshToken": False})
+        auth = account.get("account")
+        result = {
+            "connected": True,
+            "auth_type": auth.get("type") if auth else None,
+            "requires_login": bool(account["requiresOpenaiAuth"] and not auth),
+            "models": [],
+        }
+        if result["requires_login"]:
+            return result
+        result["models"] = [{
+            "model": model["model"],
+            "name": model["displayName"],
+            "default": model["isDefault"],
+            "default_effort": model["defaultReasoningEffort"],
+            "efforts": [item["reasoningEffort"] for item in model["supportedReasoningEfforts"]],
+        } for model in list_pages(client.request, "model/list", includeHidden=False)]
+        return result
+
+
 def run_turn(exe, *, cwd, message, thread_id="", model="", reasoning="", sandbox="", approval_policy=None, client_review=False,
              started, receive, interactive=True, diffs=False, additional_context=None, opened=None):
     """Keep the connection that started the turn alive until its own completion."""
@@ -225,13 +279,25 @@ def run_turn(exe, *, cwd, message, thread_id="", model="", reasoning="", sandbox
         params["approvalPolicy"] = "never"  # Preserve codex exec's noninteractive policy.
     with codex_app_server(exe, stream=True, cwd=cwd, diffs=diffs, opened=opened) as client:
         if thread_id:
-            thread = client.request("thread/resume", {**params, "threadId": thread_id, "excludeTurns": True})["thread"]
-            if thread["id"] != thread_id:
-                raise RuntimeError("Codex 返回了不同的会话。")
+            response = client.request("thread/resume", {**params, "threadId": thread_id, "excludeTurns": True})
+            if response["thread"]["id"] != thread_id:
+                raise CodexDispatchError("Codex 返回了不同的会话。")
         else:
-            thread = client.request("thread/start", params)["thread"]
-        thread_id = thread["id"]
-        started(thread, client.process.pid)
+            response = client.request("thread/start", params)
+        # A successful thread RPC may still have selected a different permission profile.
+        for key in ("sandbox", "approvalPolicy", "approvalsReviewer"):
+            if key not in params:
+                continue
+            requested = params[key]
+            actual = response.get(key)
+            if key == "sandbox":
+                requested = {"read-only": "readOnly", "workspace-write": "workspaceWrite",
+                             "danger-full-access": "dangerFullAccess"}[requested]
+                actual = actual.get("type") if isinstance(actual, dict) else None
+            if actual != requested:
+                raise CodexDispatchError(f"{key} 请求 {params[key]}，Codex 返回 {actual or '未声明'}。请核对项目权限设置。")
+        thread_id = response["thread"]["id"]
+        started(response, client.process.pid)
         turn_params = {"threadId": thread_id, "input": [{"type": "text", "text": message, "text_elements": []}]}
         if additional_context:
             turn_params["additionalContext"] = additional_context
@@ -241,7 +307,7 @@ def run_turn(exe, *, cwd, message, thread_id="", model="", reasoning="", sandbox
         while True:
             event = client.events.get()
             if event is None:
-                raise RuntimeError("Codex 事件连接在任务结束前断开。")
+                raise RuntimeError(client.read_error or "Codex 事件连接在任务结束前断开。")
             if event["threadId"] != thread_id or event.get("turnId", turn["id"]) != turn["id"]:
                 if "details" in event:
                     client.send({"id": event["requestId"], "error": {"code": -32600, "message": "Request outside this turn"}})

@@ -1078,6 +1078,49 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
   let pageAimY = 0;
   let pageShiftX = 0;
   let pageShiftY = 0;
+  let pickerSurface;
+
+  function setPickerSurface(element) {
+    if (element === pickerSurface?.element) return;
+    const lift = motionPreference?.matches ? 0 : element?.dataset.side === "below" ? -1 : 1;
+    pickerSurface = element && { element, lift };
+    if (element) poke();
+  }
+
+  function paintPickerSurface(dt, wave) {
+    const { element, lift } = pickerSurface;
+    const box = element.getBoundingClientRect();
+    if (!box.width || !box.height) {
+      pickerSurface.lift = 0;
+      return;
+    }
+    const cx = box.left + box.width / 2;
+    const cy = box.top + box.height / 2;
+    // Project the field's fast pointer and slower parallax into the same local space.
+    // Their separation bends the reflection as the pointer changes direction.
+    const rx = Math.max(80, box.width * .52);
+    const ry = Math.max(72, box.height * .58);
+    const x = Math.tanh((smoothX + fieldRect.left - cx) / rx);
+    const y = Math.tanh((smoothY + fieldRect.top - cy) / ry);
+    const trailX = Math.tanh(((pageShiftX + 1) * window.innerWidth / 2 - cx) / rx);
+    const trailY = Math.tanh(((pageShiftY + 1) * window.innerHeight / 2 - cy) / ry);
+    let bend = magnetStrength * (x - trailX + .6 * (y - trailY));
+    let rise = 0;
+    if (wave) {
+      sampleFluid(cx - fieldRect.left, cy - fieldRect.top, fSample);
+      bend += wave * fSample.dhdx * 1.8;
+      rise = wave * Math.tanh(fSample.h + fSample.dhdy);
+    }
+    const { style } = element;
+    function shift(name, value) {
+      const percent = value.toFixed(1) + "%";
+      if (style.getPropertyValue(name) !== percent) style.setProperty(name, percent);
+    }
+    shift("--flow-x", 31 * x * magnetStrength);
+    shift("--flow-y", 16 * y * magnetStrength + 12 * rise + 34 * lift);
+    shift("--flow-bend", 23 * Math.tanh(bend) - 19 * lift);
+    pickerSurface.lift = Math.abs(lift) < .003 ? 0 : lift * Math.exp(-dt * 5.8);
+  }
 
   // Per-dot spring, bioluminescent excitation & scratch cache arrays
   let gridCols = 0;
@@ -1843,6 +1886,7 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
     const t = now * 0.001;
     const fluidActive = Math.max(workEnergy, Math.min(1, fluidEnergy * 1.1));
     const useFluid = fluidActive > 0.005 && Boolean(hCurr);
+    if (pickerSurface) paintPickerSurface(dt, useFluid ? fluidActive : 0);
 
     // Projected light (dark) or transported pigment (light) beneath the dots.
     drawCaustics(dark, dt, working);
@@ -2172,6 +2216,7 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
     drawEdges(dark, t);
 
     const active = Math.hypot(targetX - smoothX, targetY - smoothY) > 0.25
+      || pickerSurface?.lift
       || Math.abs(targetMag - magnetStrength) > 0.015
       || Math.abs(pageShiftX - pageAimX) + Math.abs(pageShiftY - pageAimY) > 0.005
       || ripples.length > 0
@@ -2244,7 +2289,7 @@ export function attachThreadField(threadShell, threadDepth, threadField, thread,
     }
   }, { signal });
 
-  return { disturbFromElement, poke, disconnect() {
+  return { disturbFromElement, poke, setPickerSurface, disconnect() {
     listeners.abort();
     ro.disconnect();
     stopFrame();

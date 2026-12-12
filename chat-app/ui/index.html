@@ -30,7 +30,6 @@
       /* Cyber Ink-Wash · Rhine Headquarters Gallery Xuan (Light) */
       --bg-canvas: #f5f6f5;
       --bg-surface: #fbfcfb;
-      --bg-hover: rgba(20, 24, 28, 0.045);
       --bg-control: #ecefed;
       --bg-well: rgba(20, 24, 28, 0.042);
 
@@ -93,19 +92,13 @@
       --opt-hover-wash: rgba(20, 24, 28, .042);
       --opt-active-wash: rgba(20, 24, 28, .068);
       --opt-glow: rgba(20, 24, 28, .11);
+      --opt-text-light: 0 0 2px white, 0 0 6px rgb(41 149 157 / .16);
+      --opt-text-glow: 0 0 3px white, 0 0 9px rgb(36 161 172 / .38);
       --opt-frost: #17191b;
       --opt-steel: #1f6f7a;
       --opt-amber: #c9522b;
-      --opt-glass-bg:
-        radial-gradient(ellipse 84% 64% at 14% 0%, rgba(255, 255, 255, .96) 0%, transparent 62%),
-        linear-gradient(170deg, rgba(250, 251, 251, .96) 0%, rgba(241, 243, 244, .97) 100%);
       --opt-glass-rim: rgba(20, 24, 28, .14);
       --opt-glass-rim-top: rgba(255, 255, 255, .96);
-      --opt-glass-shadow:
-        0 0 0 1px rgba(20, 24, 28, .04),
-        0 18px 40px -16px rgba(20, 24, 28, .14),
-        0 4px 12px -4px rgba(20, 24, 28, .06),
-        inset 0 1px 0 rgba(255, 255, 255, .94);
       --opt-shadow: 0 16px 38px -14px rgba(20, 24, 28, .14), 0 2px 8px -2px rgba(20, 24, 28, .06);
       --composer-idle-bg: rgba(246, 248, 249, .62);
       --composer-deep-bg: #fdfefd;
@@ -120,7 +113,6 @@
       /* Obsidian Prism · Obsidian Dark */
       --bg-canvas: var(--color-background-primary, #05060a);
       --bg-surface: #14161b;
-      --bg-hover: rgba(255, 255, 255, 0.065);
       --bg-control: #20242b;
       --bg-well: rgba(9, 10, 13, 0.72);
 
@@ -172,18 +164,13 @@
       --opt-hover-wash: rgba(244, 250, 255, .048);
       --opt-active-wash: rgba(244, 250, 255, .078);
       --opt-glow: rgba(244, 250, 255, .34);
+      --opt-text-light: 0 0 3px rgb(229 246 255 / .24), 0 0 8px rgb(134 211 246 / .24);
+      --opt-text-glow: 0 0 3px rgb(241 251 255 / .5), 0 0 11px rgb(125 214 255 / .64);
       --opt-frost: #f7fbff;
       --opt-steel: #92d0e8;
       --opt-amber: #f0ae6a;
-      --opt-glass-bg:
-        radial-gradient(ellipse 84% 64% at 14% 0%, rgba(226, 240, 255, .06) 0%, transparent 60%),
-        linear-gradient(170deg, rgba(11, 15, 24, .92) 0%, rgba(6, 9, 16, .96) 100%);
       --opt-glass-rim: rgba(232, 244, 255, .20);
       --opt-glass-rim-top: rgba(247, 251, 255, .44);
-      --opt-glass-shadow:
-        0 0 0 1px rgba(0, 0, 0, .58),
-        0 20px 48px -12px rgba(0, 0, 0, .82),
-        inset 0 1px 0 rgba(247, 251, 255, .18);
       --opt-shadow: 0 18px 46px -14px rgba(0, 0, 0, .74), 0 4px 12px -4px rgba(0, 0, 0, .44);
       --composer-idle-bg: rgba(196, 220, 248, .085);
       --composer-deep-bg: #05070e;
@@ -265,6 +252,7 @@
     :where(button, textarea) { font: inherit; color: inherit; }
     :where(button) {
       appearance: none;
+      -webkit-tap-highlight-color: transparent;
       cursor: pointer;
       border: 1px solid transparent;
       border-radius: 8px;
@@ -273,11 +261,12 @@
       white-space: nowrap;
       transition: background-color .14s var(--ease-std), border-color .14s var(--ease-std), color .14s var(--ease-std), box-shadow .14s var(--ease-std);
     }
-    :where(button:hover:not(:disabled)) { background: var(--bg-hover); }
+    ::selection { background: color-mix(in oklab, var(--opt-steel) 28%, transparent); }
     :where(button:disabled) { cursor: default; opacity: 0.45; }
     @media (prefers-reduced-motion: no-preference) {
       :where(button) {
-        transition: background-color .14s var(--ease-std), border-color .14s var(--ease-std), color .14s var(--ease-std), box-shadow .14s var(--ease-std), transform .14s var(--ease-spring);
+        transition: background-color .14s var(--ease-std), border-color .14s var(--ease-std), color .14s var(--ease-std),
+          text-shadow .2s ease, box-shadow .14s var(--ease-std), transform .14s var(--ease-spring);
       }
       :where(button:active:not(:disabled)) { transform: scale(0.95); }
       :is(.icon-bare, .list-tab, .sheet-tab, .conversation-card, .action-popover button, .sheet-import-actions button):active:not(:disabled) {
@@ -750,30 +739,27 @@
       }
     }
 
-    /* Shared slim frosted optical scrollbar + unified search field */
-    .conversation-panel,
-    #favorites-panel,
-    .drawer-grid,
-    #reaction-drawer,
-    .action-popover {
-      scrollbar-width: thin;
-      scrollbar-color: color-mix(in oklab, var(--opt-frost) 24%, transparent) transparent;
+    /* Show the scrollable edges, without reserving a scroll track. */
+    * { scrollbar-width: none; }
+    ::-webkit-scrollbar { display: none; }
+    @supports (animation-timeline: scroll()) {
+      .sheet-tabs,
+      :is(.drawer-grid, #reaction-drawer, .panel-content, .sheet-editor, .sheet-import,
+          #workflow-instruction, .project-results, .codex-approval-details) {
+        --fade-size: 15px;
+        mask-image: linear-gradient(to bottom, transparent, black var(--fade-start),
+          black calc(100% - var(--fade-end)), transparent);
+        animation: mwg-reveal-fade-start linear both, mwg-hide-fade-end linear both;
+        animation-timeline: scroll(self block);
+        animation-range: 0px var(--fade-size), calc(100% - var(--fade-size)) 100%;
+      }
+      .sheet-tabs {
+        --fade-size: 7px;
+        mask-image: linear-gradient(to right, transparent, black var(--fade-start),
+          black calc(100% - var(--fade-end)), transparent);
+        animation-timeline: scroll(self inline);
+      }
     }
-    :is(.conversation-panel, #favorites-panel, .drawer-grid, #reaction-drawer, .action-popover)::-webkit-scrollbar {
-      width: 4px;
-      height: 4px;
-    }
-    :is(.conversation-panel, #favorites-panel, .drawer-grid, #reaction-drawer, .action-popover)::-webkit-scrollbar-track {
-      background: transparent;
-    }
-    :is(.conversation-panel, #favorites-panel, .drawer-grid, #reaction-drawer, .action-popover)::-webkit-scrollbar-thumb {
-      border-radius: 999px;
-      background: color-mix(in oklab, var(--opt-frost) 24%, transparent);
-    }
-    :is(.conversation-panel, #favorites-panel, .drawer-grid, #reaction-drawer, .action-popover)::-webkit-scrollbar-thumb:hover {
-      background: color-mix(in oklab, var(--opt-frost) 44%, transparent);
-    }
-
     .search-field {
       position: relative;
       display: flex;
@@ -1297,15 +1283,7 @@
     }
     .conversation-row {
       position: relative;
-      display: block;
       overflow: hidden;
-      border: 0;
-      border-radius: 0;
-      background: transparent;
-      backdrop-filter: none;
-      -webkit-backdrop-filter: none;
-      box-shadow: none;
-      transition: backdrop-filter .24s ease;
     }
     .conversation-row:not(:last-child)::after {
       content: "";
@@ -1320,23 +1298,6 @@
     }
     :root:not([data-theme="dark"]) .conversation-row:not(:last-child)::after {
       background: linear-gradient(90deg, transparent 0%, rgba(20, 21, 20, .075) 16%, rgba(20, 21, 20, .075) 84%, transparent 100%);
-    }
-    .conversation-row:is(:hover, :focus-within, :has(.conversation-card[aria-current="true"]))::after,
-    .conversation-row:has(+ .conversation-row:is(:hover, :focus-within, :has(.conversation-card[aria-current="true"])))::after {
-      opacity: 0;
-    }
-    .conversation-row:has(.conversation-card[aria-current="true"]) {
-      backdrop-filter: blur(12px) saturate(160%);
-      -webkit-backdrop-filter: blur(12px) saturate(160%);
-    }
-    .conversation-row:is(:hover, :focus-within):not(:has(.conversation-card[aria-current="true"])) {
-      backdrop-filter: blur(7px) saturate(145%);
-      -webkit-backdrop-filter: blur(7px) saturate(145%);
-    }
-    :root:not([data-theme="dark"]) .conversation-row:has(.conversation-card[aria-current="true"]),
-    :root:not([data-theme="dark"]) .conversation-row:is(:hover, :focus-within):not(:has(.conversation-card[aria-current="true"])) {
-      backdrop-filter: none;
-      -webkit-backdrop-filter: none;
     }
     @keyframes list-row-enter {
       from {
@@ -1424,128 +1385,12 @@
       position: relative;
       z-index: 1;
     }
-    .conversation-card::before {
-      content: "";
-      position: absolute;
-      inset: 0;
-      z-index: 0;
-      pointer-events: none;
-      opacity: 0;
-      -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, .82) 7%, #000 18%, #000 82%, rgba(0, 0, 0, .82) 93%, transparent 100%);
-      mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, .82) 7%, #000 18%, #000 82%, rgba(0, 0, 0, .82) 93%, transparent 100%);
-      background:
-        url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.032'/%3E%3C/svg%3E") 0 0 / 160px 160px repeat,
-        linear-gradient(90deg, transparent 4%, rgba(226, 240, 252, .085) 28%, rgba(146, 208, 232, .055) 72%, transparent 96%) top / 100% 1px no-repeat,
-        linear-gradient(90deg, transparent 8%, rgba(146, 208, 232, .05) 30%, rgba(240, 174, 106, .035) 70%, transparent 92%) bottom / 100% 1px no-repeat,
-        radial-gradient(ellipse 72% 110% at 28% 55%, rgba(176, 214, 242, .048) 0%, transparent 72%),
-        radial-gradient(ellipse 48% 100% at 82% 70%, rgba(240, 174, 106, .032) 0%, transparent 72%),
-        linear-gradient(115deg, rgba(196, 220, 246, .042) 0%, rgba(126, 174, 212, .016) 52%, rgba(6, 10, 18, .095) 100%);
-      transition: opacity .26s ease;
-    }
-    .conversation-card::after {
-      content: "";
-      position: absolute;
-      inset: 0;
-      z-index: 0;
-      pointer-events: none;
-      background: linear-gradient(108deg, transparent 26%, rgba(226, 242, 255, .072) 48%, rgba(146, 208, 232, .038) 56%, transparent 76%);
-      opacity: 0;
-    }
-    .conversation-row:has(.conv-unread:not([data-closing])):not(:has(.conversation-card[aria-current="true"])):not(:hover):not(:focus-within) .conversation-card::after {
-      background: radial-gradient(ellipse 34% 120% at 94% 58%, rgba(235, 78, 68, .095) 0%, transparent 72%);
-      opacity: 1;
-      transform: none;
-    }
-    :root:not([data-theme="dark"]) .conversation-card::before {
-      -webkit-mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, .86) 8%, #000 20%, #000 80%, rgba(0, 0, 0, .86) 92%, transparent 100%);
-      mask-image: linear-gradient(90deg, transparent 0%, rgba(0, 0, 0, .86) 8%, #000 20%, #000 80%, rgba(0, 0, 0, .86) 92%, transparent 100%);
-      background:
-        radial-gradient(ellipse 56% 126% at 24% 46%, rgba(20, 26, 25, .078) 0%, rgba(31, 111, 122, .068) 44%, transparent 78%),
-        radial-gradient(ellipse 46% 118% at 76% 56%, rgba(31, 111, 122, .054) 0%, rgba(20, 21, 20, .030) 48%, transparent 78%),
-        linear-gradient(90deg, transparent 0%, rgba(20, 24, 23, .030) 16%, rgba(31, 111, 122, .026) 84%, transparent 100%);
-    }
-    :root:not([data-theme="dark"]) .conversation-card::after {
-      background: radial-gradient(ellipse 70% 108% at 68% 50%, rgba(31, 111, 122, .095) 0%, rgba(20, 21, 20, .045) 48%, transparent 76%);
-    }
-    :root:not([data-theme="dark"]) .conversation-row:has(.conv-unread:not([data-closing])):not(:has(.conversation-card[aria-current="true"])):not(:hover):not(:focus-within) .conversation-card::after {
-      background: radial-gradient(ellipse 34% 120% at 94% 58%, rgba(189, 50, 38, .09) 0%, transparent 72%);
-      opacity: 1;
-      transform: none;
-    }
-    .conversation-row:has(.conversation-card[aria-current="true"]) .conversation-card::before {
-      opacity: 1;
-    }
-    .conversation-row:is(:hover, :focus-within):not(:has(.conversation-card[aria-current="true"])) .conversation-card::before {
-      opacity: .58;
-    }
-    :root:not([data-theme="dark"]) .conversation-row:is(:hover, :focus-within):not(:has(.conversation-card[aria-current="true"])) .conversation-card::before {
-      opacity: .62;
-    }
-    @keyframes glass-wafer-breathe {
-      0%, 100% {
-        opacity: .78;
-        transform: translate3d(-1.5%, 0, 0) scale(.995);
-      }
-      50% {
-        opacity: 1;
-        transform: translate3d(1.5%, 0, 0) scale(1.015);
-      }
-    }
-    @keyframes ink-wash-breathe {
-      0%, 100% {
-        opacity: .74;
-        transform: translate3d(-1.5%, 1%, 0) scale(.985);
-      }
-      50% {
-        opacity: 1;
-        transform: translate3d(2%, -1%, 0) scale(1.03);
-      }
-    }
+    .conversation-card:focus-visible { outline-offset: -4px; }
+    .conversation-row:is(:hover, :focus-within) .conversation-card { color: var(--ink); }
+    .conversation-card[aria-current="true"] .conversation-preview { color: var(--opt-steel); }
     @media (prefers-reduced-motion: no-preference) {
-      .conversation-row:has(.conversation-card[aria-current="true"]) .conversation-card::before {
-        animation: glass-wafer-breathe 5.6s ease-in-out infinite;
-        animation-delay: calc(var(--wafer-i, 0) * -1.1s);
-      }
-      :root:not([data-theme="dark"]) .conversation-row:has(.conversation-card[aria-current="true"]) .conversation-card::before {
-        animation: ink-wash-breathe 6.4s ease-in-out infinite;
-        animation-delay: calc(var(--wafer-i, 0) * -1.25s);
-      }
-      #conversation-panel[hidden] .conversation-card::before {
-        animation-play-state: paused;
-      }
-      .conversation-card::after {
-        transform: translate3d(-34%, 0, 0);
-        transition: transform 420ms cubic-bezier(.22, 1, .36, 1), opacity 220ms ease;
-      }
-      .conversation-row:is(:hover, :focus-within) .conversation-card::after {
-        opacity: .92;
-        transform: translate3d(28%, 0, 0);
-      }
-      :root:not([data-theme="dark"]) .conversation-card::after {
-        transform: scale(.94);
-        transition: transform 360ms cubic-bezier(.22, 1, .36, 1), opacity 240ms ease;
-      }
-      :root:not([data-theme="dark"]) .conversation-row:is(:hover, :focus-within) .conversation-card::after {
-        opacity: .95;
-        transform: scale(1.02);
-      }
-      .conversation-card .conv-body {
-        transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-      }
-      .conversation-card:hover:not(:disabled) .conv-body,
-      .conversation-row:is(:hover, :focus-within) .conversation-card:not(:disabled) .conv-body {
-        transform: translateX(3px);
-      }
-    }
-    .conversation-card:hover:not(:disabled),
-    .conversation-row:is(:hover, :focus-within) .conversation-card:not(:disabled) {
-      color: var(--ink);
-      background: transparent;
-    }
-    .conversation-card[aria-current="true"] {
-      color: var(--ink);
-      background: transparent;
-      box-shadow: none;
+      .conversation-card .conv-body { transition: transform 180ms var(--ease-out); }
+      .conversation-row:is(:hover, :focus-within) .conversation-card:enabled .conv-body { transform: translateX(3px); }
     }
     .conv-avatar {
       position: relative;
@@ -1568,9 +1413,14 @@
       opacity: 1;
       border-color: color-mix(in oklab, var(--opt-frost) 36%, transparent);
     }
-    .conversation-card[aria-current="true"] .conv-avatar img {
-      outline: 1px solid color-mix(in oklab, var(--ink) 40%, transparent);
-      outline-offset: 2px;
+    .conversation-card[aria-current="true"] .conv-avatar::before {
+      content: "";
+      position: absolute;
+      inset: -4px;
+      border-radius: 50%;
+      border: 1.5px solid var(--opt-steel);
+      mask-image: conic-gradient(from 112deg, transparent, black 78deg 195deg, transparent 262deg);
+      pointer-events: none;
     }
     .conv-body {
       flex: 1 1 0;
@@ -1979,6 +1829,25 @@
       flex-direction: column;
       flex: 1 1 0;
       min-height: 0;
+    }
+    /* Dim just the history behind an open picker. The live field is a separate layer. */
+    @property --history-transmission {
+      syntax: "<number>";
+      inherits: false;
+      initial-value: 1;
+    }
+    #thread-shell {
+      /* With no picker measured, --picker-overlap is absent and the mask falls away. */
+      mask-image: linear-gradient(to top, rgb(0 0 0 / var(--history-transmission)) var(--picker-overlap),
+        black calc(var(--picker-overlap) + 60px));
+    }
+    body:has(> #plus-menu:is(:popover-open, [data-open]), #sticker-sheet:not([hidden])) #thread-shell {
+      --history-transmission: 0;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      body:not([data-list-view="true"]) > #thread-shell {
+        transition: opacity .18s ease, visibility 0s, --history-transmission .2s var(--ease-out);
+      }
     }
     .thread-depth {
       position: fixed;
@@ -3205,17 +3074,20 @@
       flex: none;
       width: 16px;
       height: 16px;
-      color: light-dark(#d97706, #ffd466);
-      filter:
-        drop-shadow(0 0 1.5px currentColor)
-        drop-shadow(0 0 5px color-mix(in srgb, currentColor 58%, transparent));
       user-select: none;
       -webkit-user-select: none;
     }
-    .favorite-mark svg {
+    .favorite-mark svg.context-icon {
       display: block;
       width: 12px;
       height: 12px;
+      stroke-width: 1.4;
+    }
+    .favorite-mark svg.context-icon, #favorite-message[data-favorited="true"] svg {
+      color: light-dark(#d97706, #ffd466);
+      fill: currentColor;
+      filter: drop-shadow(0 0 1.5px currentColor)
+        drop-shadow(0 0 5px color-mix(in srgb, currentColor 58%, transparent));
     }
     .reaction-badge {
       display: inline-flex;
@@ -3376,22 +3248,15 @@
     }
     footer > * { pointer-events: auto; }
     #selection-bar {
+      position: relative;
+      z-index: 1;
       display: flex;
       flex-wrap: wrap;
       align-items: center;
-      gap: 10px;
-      margin: 0 auto 8px;
-      padding: 6px 14px;
-      width: fit-content;
-      max-width: 100%;
-      border: 1px solid var(--opt-glass-rim);
-      border-top-color: var(--opt-glass-rim-top);
-      border-radius: 0;
-      corner-shape: initial;
-      background: var(--opt-glass-bg);
-      backdrop-filter: blur(26px) saturate(165%);
-      -webkit-backdrop-filter: blur(26px) saturate(165%);
-      box-shadow: var(--opt-glass-shadow);
+      gap: 2px 13px;
+      padding: 0 4px 5px;
+      margin-bottom: 6px;
+      border-bottom: 1px solid var(--opt-hairline);
       font-size: 12px;
     }
     #selection-count {
@@ -3402,6 +3267,7 @@
       white-space: nowrap;
     }
     #selection-bar button {
+      min-height: 29px;
       padding: 2px 1px;
       border: 0;
       border-radius: 0;
@@ -3426,549 +3292,336 @@
       text-shadow: 0 0 10px color-mix(in oklab, var(--error) 46%, transparent);
     }
 
-    /* Floating Architectural Optical Glass Sticker Preview Sheet */
+    /* The same water surface underlies the menus. Only the masks differ.
+       The broad reflection bends across a slower pool of colour beneath it. */
+    .picker-surface, #more-menu::before, #message-menu::before, #project-menu, #composer-options {
+      --swell-x: var(--flow-x, 0%);
+      --swell-y: var(--flow-y, 0%);
+      --bend: var(--flow-bend, 0%);
+      backdrop-filter: blur(19px) saturate(128%);
+      background:
+        radial-gradient(ellipse calc(105% + var(--bend)) 123%
+          at calc(18% + var(--swell-x)) calc(133% + var(--swell-y)),
+          transparent 37%, light-dark(rgb(255 255 255 / .76), rgb(113 206 234 / .145)) 61%,
+          light-dark(rgb(255 255 255 / .4), rgb(112 172 222 / .075)) 70%, transparent 88%),
+        radial-gradient(ellipse 93% calc(103% - var(--bend))
+          at calc(84% - var(--swell-x) * .7 + var(--bend)) calc(16% - var(--swell-y) * .65),
+          light-dark(rgb(107 156 159 / .28), rgb(121 110 204 / .24)), transparent 86%),
+        light-dark(rgb(234 240 239 / .9), rgb(10 19 32 / .91));
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .picker-surface, #more-menu::before, #message-menu::before, #project-menu, #composer-options {
+        --swell-x: 0%;
+        --swell-y: 0%;
+        --bend: 0%;
+      }
+    }
+    .picker-surface {
+      position: absolute;
+      inset: -44px 0 0;
+      pointer-events: none;
+      z-index: -1;
+      mask-image: linear-gradient(transparent, black 44px);
+    }
+    /* Let the library rise out of the composer without moving the conversation. */
     .sticker-sheet {
-      position: relative;
-      isolation: isolate;
+      --view-height: min(100dvh, var(--panel-height, 100dvh));
+      --sheet-bottom: min(100%, max(0px, var(--view-height) - 242px));
+      --panel-fold: none;
+      position: absolute;
+      inset-inline: 0;
+      bottom: var(--sheet-bottom);
+      height: min(422px, max(324px, 52dvh), var(--view-height) - var(--sheet-bottom) - 6px);
+      z-index: 3;
       display: flex;
       flex-direction: column;
-      min-height: 0;
-      margin-bottom: 9px;
-      border-radius: 0;
-      corner-shape: initial;
-      background: var(--opt-glass-bg);
-      border: 1px solid var(--opt-glass-rim);
-      border-top-color: var(--opt-glass-rim-top);
-      backdrop-filter: blur(28px) saturate(175%);
-      -webkit-backdrop-filter: blur(28px) saturate(175%);
-      box-shadow: var(--opt-glass-shadow);
-      overflow: hidden;
-      --panel-shift: 6px;
-      transform-origin: 56px bottom;
-    }
-    .sheet-head, .sheet-caption {
-      display: flex;
-      flex-shrink: 0;
-      align-items: center;
-      justify-content: space-between;
-      gap: 6px;
-    }
-    .sheet-head {
-      padding: 8px 10px;
-      border-bottom: 1px solid var(--opt-hairline);
-      background: color-mix(in oklab, var(--bg-canvas) 30%, transparent);
-    }
-    .sheet-search-wrap {
-      margin: 8px 10px 4px;
-      flex-shrink: 0;
-      height: 31px;
-    }
-    .sheet-tabs-wrap {
-      position: relative;
-      display: flex;
-      align-items: center;
-      flex: 1 1 0;
-      min-width: 0;
-    }
-    .sheet-tab-arrow {
-      position: absolute;
-      top: 50%;
-      z-index: 3;
-      display: grid;
-      place-items: center;
-      width: 22px;
-      height: 24px;
-      padding: 0;
-      border: 0;
-      border-radius: 0;
-      background: transparent;
-      box-shadow: none;
-      color: var(--ink-2);
-      transform: translateY(-50%);
-      transition: color .18s ease, transform .24s cubic-bezier(.22, 1, .36, 1), filter .18s ease;
-    }
-    .sheet-tab-arrow.is-prev { left: 0; }
-    .sheet-tab-arrow.is-next { right: 0; }
-    .sheet-tab-arrow svg {
-      width: 13px;
-      height: 13px;
-      display: block;
-      overflow: visible;
-      pointer-events: none;
-    }
-    .sheet-tab-arrow .sheet-arrow-front,
-    .sheet-tab-arrow .sheet-arrow-back {
-      transform-box: fill-box;
-      transform-origin: center;
-      transition: transform 240ms cubic-bezier(.22, 1, .36, 1), opacity 200ms ease;
-    }
-    .sheet-tab-arrow .sheet-arrow-front { opacity: .94; }
-    .sheet-tab-arrow .sheet-arrow-back { opacity: .30; }
-    .sheet-tab-arrow.is-prev .sheet-arrow-back { transform: translateX(2.4px); }
-    .sheet-tab-arrow.is-next .sheet-arrow-back { transform: translateX(-2.4px); }
-    @keyframes sheet-arrow-float-prev {
-      0%, 100% { transform: translate(0, -50%); }
-      50% { transform: translate(-2px, -50%); }
-    }
-    @keyframes sheet-arrow-float-next {
-      0%, 100% { transform: translate(0, -50%); }
-      50% { transform: translate(2px, -50%); }
-    }
-    @media (prefers-reduced-motion: no-preference) {
-      .sheet-tab-arrow.is-prev:not([hidden]) {
-        animation: sheet-arrow-float-prev 2.4s ease-in-out infinite;
-      }
-      .sheet-tab-arrow.is-next:not([hidden]) {
-        animation: sheet-arrow-float-next 2.4s ease-in-out infinite;
-      }
-    }
-    .sheet-tab-arrow:is(:hover, :focus-visible):not(:disabled) {
-      animation: none;
+      padding: 9px max(clamp(12px, 4vw, 28px), (100% - 664px) / 2) 4px;
       color: var(--ink);
+    }
+    .sticker-sheet button {
       border: 0;
-      background: transparent;
-      box-shadow: none;
+      border-radius: 0;
+      background: none;
+      padding: 0;
+      min-height: 30px;
+      color: var(--ink-2);
+      font-size: 12px;
     }
-    .sheet-tab-arrow.is-prev:is(:hover, :focus-visible):not(:disabled) {
-      transform: translate(-2.5px, -50%);
+    .sticker-sheet button:enabled:is(:hover, :focus-visible):where(:not(.sticker-del-badge)) {
+      color: var(--opt-frost);
+      text-shadow: var(--opt-text-glow);
     }
-    .sheet-tab-arrow.is-next:is(:hover, :focus-visible):not(:disabled) {
-      transform: translate(2.5px, -50%);
+    .sheet-head, .sheet-editor-actions, .sheet-foot, .sheet-caption, .sheet-toast {
+      display: flex;
+      align-items: center;
+      gap: clamp(7px, 3vw, 15px);
     }
-    .sheet-tab-arrow:is(:hover, :focus-visible):not(:disabled) .sheet-arrow-front {
-      opacity: 1;
+    .sheet-head { flex: 0 0 34px; padding-inline-start: 4px; }
+    .sheet-head .search-field { flex: 1; min-width: 0; height: 32px; }
+    #sheet-title {
+      margin-right: auto;
+      font-size: 13px;
+      font-weight: 590;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      overflow: hidden;
     }
-    .sheet-tab-arrow.is-prev:is(:hover, :focus-visible):not(:disabled) .sheet-arrow-back {
-      opacity: .46;
-      transform: translateX(3.8px);
+    .sheet-tool, .sheet-close { display: inline-flex; align-items: center; gap: 5px; }
+    .sheet-close { justify-content: center; width: 26px; }
+    .sheet-head .sheet-tool:is([aria-expanded="true"], [aria-pressed="true"]) {
+      color: var(--opt-steel);
+      text-shadow: var(--opt-text-glow);
+      text-decoration: underline;
+      text-underline-offset: 5px;
     }
-    .sheet-tab-arrow.is-next:is(:hover, :focus-visible):not(:disabled) .sheet-arrow-back {
-      opacity: .46;
-      transform: translateX(-3.8px);
+    .sheet-head :is(button:hover, button:focus-visible, [aria-pressed="true"], [aria-expanded="true"]) svg {
+      filter: drop-shadow(0 0 5px var(--opt-glow));
     }
-    :root[data-theme="dark"] .sheet-tab-arrow:is(:hover, :focus-visible):not(:disabled) {
-      filter: drop-shadow(0 0 6px var(--opt-glow));
-    }
-    :root:not([data-theme="dark"]) .sheet-tab-arrow:is(:hover, :focus-visible):not(:disabled) {
-      filter: none;
+    .sheet-library, .sheet-page {
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
     }
     .sheet-tabs {
       display: flex;
-      align-items: center;
-      gap: 4px;
-      flex: 1 1 0;
-      min-width: 0;
-      padding: 0;
-      overflow-x: auto;
-      scroll-behavior: smooth;
-      scrollbar-width: none;
-      border-radius: 0;
-      background: transparent;
-      border: 0;
+      flex: 0 0 76px;
+      overflow: auto hidden;
+      overscroll-behavior: contain;
+      scroll-padding-inline: 7px;
     }
-    .sheet-tabs::-webkit-scrollbar { display: none; }
-    .sheet-tabs-wrap[data-overflow-start="true"]:not([data-overflow-end="true"]) .sheet-tabs {
-      padding-inline-start: 18px;
-      -webkit-mask-image: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, .22) 12px, #000 28px, #000 100%);
-      mask-image: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, .22) 12px, #000 28px, #000 100%);
-    }
-    .sheet-tabs-wrap[data-overflow-end="true"]:not([data-overflow-start="true"]) .sheet-tabs {
-      padding-inline-end: 18px;
-      -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), rgba(0, 0, 0, .22) calc(100% - 12px), transparent 100%);
-      mask-image: linear-gradient(90deg, #000 0, #000 calc(100% - 28px), rgba(0, 0, 0, .22) calc(100% - 12px), transparent 100%);
-    }
-    .sheet-tabs-wrap[data-overflow-start="true"][data-overflow-end="true"] .sheet-tabs {
-      padding-inline: 18px;
-      -webkit-mask-image: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, .22) 12px, #000 28px, #000 calc(100% - 28px), rgba(0, 0, 0, .22) calc(100% - 12px), transparent 100%);
-      mask-image: linear-gradient(90deg, transparent 0, rgba(0, 0, 0, .22) 12px, #000 28px, #000 calc(100% - 28px), rgba(0, 0, 0, .22) calc(100% - 12px), transparent 100%);
-    }
-    .sheet-tab {
+    .sheet-tabs .sheet-tab {
       position: relative;
-      padding: 5px 10px 6px;
-      border: 0;
-      border-radius: 0;
-      background: transparent;
-      box-shadow: none;
-      font-size: 11.5px;
-      letter-spacing: .03em;
-      color: var(--muted);
-      white-space: nowrap;
-      flex-shrink: 0;
-      transition: color .18s ease;
+      display: flex;
+      flex: 0 0 clamp(65px, 100% / 6, 80px);
+      min-width: 0;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      gap: 7px;
+      padding: 4px;
+      font-size: 11px;
+      line-height: 1.35;
+      color: var(--ink-2);
+      outline-offset: -3px;
     }
-    .sheet-tab::after {
-      content: "";
-      position: absolute;
-      inset: auto 8px 0 8px;
-      height: 1.5px;
-      background: var(--ink);
-      opacity: 0;
-      transform: scaleX(0);
+    @media (max-width: 426px) {
+      .sheet-tabs .sheet-tab { flex-basis: max(62px, 20%); }
+    }
+    @media (max-width: 338px) {
+      .sheet-tabs .sheet-tab { flex-basis: max(58px, 25%); }
+    }
+    .sheet-tab > span:last-child, #sheet-collection, #sheet-caption, #sheet-manage-info {
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .sheet-tab > span:last-child { padding-block: 5px; margin-block: -5px; }
+    .sheet-cover {
+      position: relative;
+      width: 32px;
+      height: 32px;
       pointer-events: none;
     }
-    @media (prefers-reduced-motion: no-preference) {
-      .sheet-tab::after {
-        transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
-      }
+    .sheet-cover > :is(img, svg) { display: block; width: 100%; height: 100%; }
+    .sheet-cover svg { padding: 2px; }
+    .sheet-cover img {
+      object-fit: cover;
+      object-position: 50% 38%;
+      border-radius: 50%;
     }
-    .sheet-tab:hover:not(:disabled) {
-      color: var(--ink);
-      background: transparent;
+    .sheet-tabs .sheet-tab[aria-selected="true"] {
+      color: var(--opt-steel);
+      text-shadow: var(--opt-text-glow);
+      font-weight: 630;
     }
-    .sheet-tab[data-active="true"] {
-      color: var(--ink);
-      font-weight: 600;
-      background: transparent;
-      box-shadow: none;
-      text-shadow: none;
+    .sheet-tab[aria-selected="true"] .sheet-cover {
+      filter: drop-shadow(0 3px 2px light-dark(rgb(22 45 59 / .19), rgb(0 0 0 / .45)));
     }
-    .sheet-tab[data-active="true"]::after {
-      opacity: 1;
-      transform: scaleX(1);
+    .sheet-tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      bottom: 3px;
+      width: 16px;
+      height: 2px;
+      background: radial-gradient(ellipse closest-side, var(--opt-steel) 48%, transparent);
+      filter: drop-shadow(0 0 3px var(--opt-steel));
     }
-    .sheet-tab[data-active="true"]:hover:not(:disabled) {
-      color: var(--ink);
-      background: transparent;
-    }
-    .sheet-close {
-      width: 24px;
-      height: 24px;
-      margin-bottom: 0;
-      padding: 0;
-      border-radius: 0;
-      border: 0;
-      background: transparent;
-      display: grid;
-      place-items: center;
-      color: var(--muted);
-      flex-shrink: 0;
-    }
-    .sheet-close:hover:not(:disabled) {
-      color: var(--opt-frost);
-      background: transparent;
-      filter: drop-shadow(0 0 8px var(--opt-glow));
-    }
-    .sheet-head-actions {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      margin-left: auto;
-      flex-shrink: 0;
-    }
-    .sheet-import-toggle, .sheet-manage-toggle { flex-shrink: 0; }
-    .sheet-import-toggle[aria-expanded="true"],
-    .sheet-manage-toggle[aria-pressed="true"] {
-      color: var(--ink);
-      font-weight: 600;
-      background: transparent;
-      box-shadow: none;
-      text-shadow: none;
-    }
-    .sheet-import-toggle[aria-expanded="true"]::after,
-    .sheet-manage-toggle[aria-pressed="true"]::after {
-      opacity: 1;
-      transform: scaleX(1);
-    }
-    .sheet-import-toggle[aria-expanded="true"]:hover:not(:disabled),
-    .sheet-manage-toggle[aria-pressed="true"]:hover:not(:disabled) {
-      color: var(--ink);
-      background: transparent;
-    }
-    .sheet-import {
-      display: grid;
-      gap: 7px;
-      min-width: 0;
-      margin: 0;
-      padding: 9px 12px;
-      border: 0;
-      border-bottom: 1px solid var(--opt-hairline);
-      background: color-mix(in oklab, var(--bg-canvas) 32%, transparent);
+    /* Reserve the same line for the description, collection actions and live status. */
+    .sheet-foot {
+      flex: 0 0 38px;
+      padding-inline: 4px;
       font-size: 11.5px;
-    }
-    .sheet-import-actions {
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-    .sheet-import-actions button {
-      position: relative;
-      flex: 1;
-      min-width: 100px;
-      padding: 6px 12px;
-      border: 1px solid var(--opt-rim);
-      border-radius: 0;
-      background: transparent;
-      box-shadow: none;
-      color: var(--ink);
-      font-size: 11.5px;
-      font-weight: 560;
-      cursor: pointer;
-      transition: background-color .18s ease, color .18s ease, border-color .18s ease;
-    }
-    .sheet-import-actions button:hover:not(:disabled) {
-      background: var(--ink);
-      color: var(--bg-canvas);
-      border-color: var(--ink);
-      box-shadow: none;
-    }
-    .sheet-import-fields {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 8px;
-    }
-    .sheet-import label {
-      display: flex;
-      gap: 5px;
-      align-items: center;
-      min-width: 0;
-      color: var(--muted);
-    }
-    .sheet-import input,
-    .sheet-editor input {
-      flex: 1;
-      min-width: 0;
-      border: 0;
-      border-bottom: 1px solid var(--opt-hairline);
-      border-radius: 0;
-      padding: 4px 2px;
-      background: transparent;
-      box-shadow: none;
-      color: var(--ink);
-      font-size: 11.5px;
-    }
-    :is(.sheet-import input, .sheet-editor input):focus-visible {
-      outline: none;
-      border-bottom-color: color-mix(in oklab, var(--opt-frost) 72%, transparent);
-      box-shadow: 0 1px 0 0 color-mix(in oklab, var(--opt-frost) 26%, transparent);
-    }
-    .sheet-import-status {
-      margin: 0;
-      padding: 5px 8px;
-      border-radius: 0;
-      background: var(--opt-active-wash);
-      border: 0;
-      border-block: 1px solid var(--opt-hairline);
-      color: var(--ink);
-      font-size: 11.5px;
-      overflow-wrap: anywhere;
-    }
-    .sheet-import-status[data-tone="error"] {
-      background: color-mix(in oklab, var(--error) 10%, transparent);
-      border-block-color: color-mix(in oklab, var(--error) 40%, transparent);
-    }
-    .sheet-toast {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 5px 12px;
-      border-bottom: 1px solid var(--opt-hairline);
-      background: var(--opt-active-wash);
-      color: var(--ink);
-      font-size: 11.5px;
-      flex-shrink: 0;
-    }
-    .sheet-toast[data-tone="error"] {
-      background: color-mix(in oklab, var(--error) 12%, transparent);
-    }
-    .sheet-toast-close {
-      padding: 0 4px;
-      border: 0;
-      background: transparent;
-      color: var(--muted);
-      font-size: 13px;
-      line-height: 1;
-      cursor: pointer;
-    }
-    .sheet-manage-bar {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 6px 12px;
-      border-bottom: 1px solid var(--opt-hairline);
-      background: color-mix(in oklab, var(--bg-canvas) 32%, transparent);
-      font-size: 11.5px;
-      color: var(--muted);
-      flex-shrink: 0;
-    }
-    .sheet-manage-actions {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      flex-shrink: 0;
-    }
-    .sheet-manage-bar button,
-    .sheet-editor button {
-      padding: 2px 4px;
-      border: 0;
-      border-radius: 0;
-      background: transparent;
-      box-shadow: none;
       color: var(--ink-2);
-      font-size: 11px;
-      cursor: pointer;
+      line-height: 1.55;
     }
-    .sheet-manage-bar button:hover:not(:disabled),
-    .sheet-editor button:hover:not(:disabled) {
-      color: var(--opt-frost);
-      background: transparent;
-      text-shadow: 0 0 10px var(--opt-glow);
+    .sheet-manage-bar { display: contents; }
+    .sheet-editor:not([hidden]) ~ .sheet-foot .sheet-manage-bar:has(#sheet-delete-confirm[hidden]),
+    .sheet-foot:has(.sheet-toast:not([hidden])) :is(.sheet-caption, #sheet-manage-info) { display: none; }
+    #sheet-manage-info img {
+      width: 32px;
+      height: 32px;
+      object-fit: contain;
+      margin-right: 7px;
+      vertical-align: middle;
     }
-    .sheet-manage-bar button.is-danger,
-    .sheet-editor button.is-danger {
-      background: transparent;
-      border: 0;
+    #sheet-delete-confirm { font-weight: 650; }
+    .sheet-editor-actions { flex-wrap: wrap; }
+    .sheet-caption, .sheet-toast, #sheet-manage-info, #sheet-toast-text, #sheet-caption { min-width: 0; flex: 1; }
+    #sheet-toast-text { max-height: 3.1em; overflow: auto; overflow-wrap: anywhere; }
+    .sheet-toast[data-tone="error"], .sticker-sheet button.is-danger { color: var(--error); }
+    .sticker-sheet .is-danger:enabled:is(:hover, :focus-visible) {
       color: var(--error);
+      text-shadow: 0 0 8px color-mix(in oklab, var(--error) 45%, transparent);
     }
-    .sheet-manage-bar button.is-danger:hover:not(:disabled),
-    .sheet-editor button.is-danger:hover:not(:disabled) {
-      background: transparent;
+    .sticker-sheet .sheet-toast-close { flex: none; width: 26px; font-size: 16px; }
+    #sheet-collection { max-width: 40%; color: var(--opt-steel); font-size: 11px; font-variant-numeric: tabular-nums; text-shadow: var(--opt-text-light); }
+    .sheet-import, .sheet-editor, .drawer-grid {
+      display: grid;
+      min-height: 0;
+      min-width: 0;
+      margin: 0;
+      padding: 10px 4px 12px 12px;
       border: 0;
-      color: var(--error);
-      text-shadow: 0 0 10px color-mix(in oklab, var(--error) 46%, transparent);
+      overflow: auto;
+      overscroll-behavior: contain;
+      flex: 1;
+      gap: 11px;
     }
-    .sheet-editor {
-      display: grid;
-      gap: 6px;
-      padding: 9px 12px;
-      border-bottom: 1px solid var(--opt-hairline);
-      background: color-mix(in oklab, var(--bg-canvas) 32%, transparent);
-      font-size: 11.5px;
-      flex-shrink: 0;
+    .sheet-import, .sheet-editor {
+      align-content: safe center;
+      font-size: 12px;
+      padding-inline: clamp(8px, 4vw, 24px);
     }
-    .sheet-editor-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 6px;
-    }
-    .sheet-editor label {
+    .sheet-editor { grid-template-columns: minmax(54px, 31%) minmax(0, 1fr); }
+    #sheet-edit-preview { grid-row: 1 / 4; display: grid; place-items: center; }
+    #sheet-edit-preview img { width: 100%; max-height: 136px; object-fit: contain; filter: drop-shadow(0 6px 9px var(--opt-glow)); }
+    .sheet-editor-actions { grid-column: 1 / -1; gap: 4px 18px; }
+    #sheet-edit-delete { margin-right: auto; }
+    #sheet-edit-save { color: var(--opt-steel); font-weight: 640; text-shadow: var(--opt-text-glow); }
+    :is(.sheet-import, .sheet-editor) label {
       display: flex;
-      align-items: center;
-      gap: 5px;
+      align-items: baseline;
       min-width: 0;
       color: var(--muted);
+      gap: 10px;
     }
-    .sheet-editor-actions {
-      display: flex;
-      align-items: center;
-      justify-content: flex-end;
-      gap: 6px;
-    }
-
-    .drawer-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
-      grid-auto-rows: 74px;
-      align-content: start;
-      gap: 7px;
-      min-height: 0;
-      max-height: min(236px, 36dvh);
-      overflow-y: auto;
-      overscroll-behavior: contain;
+    :is(.sheet-import, .sheet-editor) :is(input, textarea) {
+      width: 0;
+      flex: 1;
+      min-width: 0;
       margin: 0;
-      padding: 10px 8px 12px 10px;
       border: 0;
-      min-inline-size: 0;
+      border-radius: 0;
+      border-bottom: 1px solid var(--opt-rim);
+      padding: 7px 1px;
+      color: var(--ink);
+      font: inherit;
+      background: none;
     }
-
+    :is(.sheet-import, .sheet-editor) :is(input, textarea):focus-visible { outline: none; border-color: var(--opt-steel); }
+    .sheet-import-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+    .sheet-import-actions button {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 5px;
+      padding: 10px 0;
+      white-space: normal;
+      line-height: 1.45;
+    }
+    .sheet-import-actions svg { width: 30px; height: 30px; color: var(--opt-steel); stroke-width: 1.4; }
+    .sheet-import-actions small { font-size: 11px; color: var(--muted); text-wrap: balance; text-shadow: none; }
+    .drawer-grid {
+      padding: 9px 4px;
+      grid-template-columns: repeat(auto-fill, minmax(min(100%, clamp(50px, 15vw, 72px)), 1fr));
+      grid-auto-rows: clamp(60px, 18vw, 82px);
+      align-content: start;
+      gap: 5px;
+      scroll-padding-block: 12px;
+    }
     .sticker-choice {
       position: relative;
       display: grid;
       place-items: center;
-      height: 74px;
-      min-height: 74px;
-      padding: 6px;
+      padding: 3px;
+      border: 0;
       border-radius: 0;
-      corner-shape: initial;
-      background: transparent;
-      border: 1px solid transparent;
-      box-shadow: none;
-      overflow: visible;
-      transition: transform .22s cubic-bezier(.16, 1, .3, 1), border-color .16s ease;
+      background: none;
+      min-width: 0;
+      min-height: 0;
     }
     .sticker-choice img {
       width: 100%;
       height: 100%;
+      min-height: 0;
+      min-width: 0;
       object-fit: contain;
       pointer-events: none;
-      transition: transform .22s cubic-bezier(.16, 1, .3, 1), filter .2s ease;
     }
-    .sticker-sheet[data-manage="true"] .sticker-choice[data-protected="false"] {
-      border-style: dashed;
-      border-color: var(--opt-glass-rim);
-    }
-    .sticker-del-badge {
+    .sticker-choice img:not([src]) { font-size: 10px; color: var(--muted); overflow: hidden; }
+    .drawer-grid .sticker-choice { padding: 5px; }
+    .sheet-entry { position: relative; display: grid; min-width: 0; min-height: 0; }
+    .sheet-entry .sticker-del-badge {
       position: absolute;
-      top: 3px;
-      right: 3px;
-      width: 18px;
-      height: 18px;
-      padding: 0;
-      border: 1px solid color-mix(in oklab, var(--error) 44%, transparent);
-      border-radius: 999px;
-      background: color-mix(in oklab, var(--bg-canvas) 88%, transparent);
-      color: var(--error);
-      font-size: 11px;
-      line-height: 1;
-      display: none;
-      place-items: center;
-      cursor: pointer;
-    }
-    .sticker-sheet[data-manage="true"] .sticker-choice[data-protected="false"] .sticker-del-badge {
+      z-index: 2;
+      inset: -5px -4px auto auto;
       display: grid;
-    }
-    .drawer-more {
-      grid-column: 1 / -1;
+      place-items: center;
+      width: 28px;
+      min-height: 28px;
       height: 28px;
+      padding: 6px;
+      border-radius: 50%;
+      background: var(--diff-removed) content-box;
+      color: light-dark(white, #26080d);
+      filter: drop-shadow(0 1px 1px rgb(27 6 12 / .28));
+      outline-offset: -4px;
+    }
+    .sticker-del-badge svg.context-icon { width: 12px; height: 12px; stroke-width: 3.2; }
+    .sticker-del-badge:enabled:is(:hover, :focus-visible, [aria-expanded="true"]) {
+      background-color: light-dark(#d5202c, #ff9a99);
+      filter: drop-shadow(0 0 3px color-mix(in srgb, var(--diff-removed) 55%, transparent));
+    }
+    .sticker-choice:enabled:is(:hover, :focus-visible) {
+      background: transparent;
+      z-index: 1;
+    }
+    .sticker-choice:enabled:is(:hover, :focus-visible) img { filter: drop-shadow(0 3px 6px var(--opt-glow)); }
+    .drawer-grid > .drawer-more, :is(.drawer-grid, #reaction-drawer) > .hint {
+      grid-column: 1 / -1;
       align-self: center;
-      border: 0;
-      border-top: 1px solid var(--opt-hairline);
-      border-radius: 0;
-      background: transparent;
-      box-shadow: none;
       color: var(--muted);
-      font-size: 11.5px;
-      cursor: pointer;
+      text-align: center;
     }
-    .drawer-more:hover:not(:disabled) {
-      color: var(--opt-frost);
-      background: transparent;
-      text-shadow: 0 0 10px var(--opt-glow);
+    .drawer-grid > .hint {
+      grid-row: span 2;
+      display: grid;
+      justify-items: center;
+      gap: 6px;
+      text-wrap: balance;
     }
-    :is(.drawer-grid, #reaction-drawer) > .hint { grid-column: 1 / -1; color: var(--muted); }
-    .sticker-choice:hover:not(:disabled),
-    .sticker-choice:focus-visible {
-      background: transparent;
-      border-color: transparent;
-      box-shadow: none;
-    }
+    .drawer-grid > .hint svg { width: 32px; height: 32px; color: var(--opt-steel); stroke-width: 1.2; }
+    .drawer-grid > .hint button { color: var(--opt-steel); }
     @media (prefers-reduced-motion: no-preference) {
-      .sticker-choice:hover:not(:disabled) img {
-        transform: scale(1.08);
-        filter: drop-shadow(0 4px 10px var(--opt-glow));
+      .sheet-cover, .sticker-choice img, .sheet-import-actions svg {
+        transition: transform .2s var(--ease-out), filter .2s ease;
       }
+      .sheet-tab:enabled:is(:hover, :focus-visible) .sheet-cover { transform: translateY(-2px); }
+      .sheet-tabs .sheet-tab[aria-selected="true"] .sheet-cover { transform: translateY(-2px) scale(1.06); }
+      .sheet-import-actions button:enabled:is(:hover, :focus-visible) svg { transform: translateY(-3px); }
+      .sticker-choice:enabled:is(:hover, :focus-visible) img { transform: translateY(-2px) scale(1.09); }
+      .sticker-choice:enabled:active img { transform: scale(.94); }
     }
-    .sheet-caption {
-      padding: 6px 12px 7px;
-      border-top: 1px solid var(--opt-hairline);
-      background: color-mix(in oklab, var(--bg-canvas) 24%, transparent);
-      font-size: 11.5px;
-      color: var(--muted);
-      min-height: 29px;
+    @media (max-width: 360px) {
+      .sheet-tool > svg { display: none; }
+      .sheet-tool { min-width: 30px; justify-content: center; }
+      .sheet-editor { grid-template-columns: 1fr; }
+      #sheet-edit-preview { grid-row: auto; }
+      #sheet-edit-preview img { height: 60px; }
     }
-    .sheet-caption-text {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      color: var(--ink-2);
-    }
-    .sheet-caption-col {
-      flex-shrink: 0;
-      font-size: 10.5px;
-      color: var(--muted);
-    }
-
     /* Composer Card — idle diffused translucent blur; blooms deep dark ground inward from border when activated */
     .composer-card {
       position: relative;
@@ -4027,7 +3680,7 @@
       margin-block: 4px;
     }
     .sticker-suggestions::before {
-      content: "联想表情";
+      content: attr(aria-label);
       margin-inline-end: 3px;
       color: var(--muted);
       font-size: 11.5px;
@@ -4037,8 +3690,6 @@
       height: 34px;
       min-height: 34px;
       padding: 3px;
-      border-radius: 8px;
-      corner-shape: initial;
     }
     .composer-card[data-fluid] {
       border-color: transparent;
@@ -4123,8 +3774,8 @@
       background: transparent;
       transition: color .18s ease, filter .18s ease;
     }
-    .composer-icon svg {
-      transition: transform .24s cubic-bezier(.16, 1, .3, 1);
+    @media (prefers-reduced-motion: no-preference) {
+      .composer-icon svg { transition: transform .24s cubic-bezier(.16, 1, .3, 1); }
     }
     .composer-icon[aria-expanded="true"],
     .composer-icon:hover:not(:disabled),
@@ -4289,100 +3940,196 @@
       z-index: 8;
       inset: auto;
       display: none;
-      width: max-content;
-      min-width: min(168px, calc(100vw - 16px));
       max-width: calc(100vw - 16px);
-      max-height: calc(100dvh - 16px);
+      max-height: var(--menu-space, calc(100dvh - 16px));
       margin: 0;
-      padding: 5px;
-      overflow: auto;
-      background: var(--opt-glass-bg);
-      border: 1px solid var(--opt-glass-rim);
-      border-top-color: var(--opt-glass-rim-top);
-      border-radius: 0;
-      corner-shape: initial;
-      backdrop-filter: blur(28px) saturate(175%);
-      -webkit-backdrop-filter: blur(28px) saturate(175%);
+      padding: 0;
+      border: 0;
       color: var(--ink);
-      box-shadow: var(--opt-glass-shadow);
+      background: transparent;
+      overflow: auto;
+      overscroll-behavior: contain;
     }
-    .action-popover:is(:popover-open, [data-open]) { display: block; }
-    .action-popover > button {
-      display: block;
-      width: 100%;
-      text-align: start;
-      padding: 7px 10px;
-      font-size: 12px;
-    }
-    .action-popover:not([data-mode="reaction"]) > button {
+    /* Keep the tracks intact while the popover leaves the top layer. */
+    .action-popover:is(:popover-open, [data-open]) { display: var(--menu-layout, block); }
+    .action-popover button {
       position: relative;
-      padding: 7px 12px;
+      min-width: 0;
+      padding: 8px 10px;
+      text-align: start;
+      font-size: 12px;
       border: 0;
       border-radius: 0;
-      corner-shape: initial;
-      background: transparent;
       color: var(--ink-2);
-      transition: background-color .15s ease, color .15s ease;
+      background: none;
+    }
+    :where(.message-commands, .context-actions, .more-actions, .sheet-import-actions) button:enabled,
+    :where(.sheet-head) .sheet-tool:enabled, .reaction-category:enabled {
+      text-shadow: var(--opt-text-light);
+    }
+    .action-popover button:enabled:is(:hover, :focus-visible, [aria-selected="true"], [aria-expanded="true"]) {
+      color: var(--opt-steel);
+      text-shadow: var(--opt-text-glow);
+    }
+    .action-popover button:focus-visible { outline-offset: -2px; }
+
+    /* The header opens onto the partner, with the tools aligned under the portrait. */
+    #more-menu {
+      width: min(224px, calc(100vw - 16px));
+      overflow: visible;
+      --panel-fold: translateY(-9px);
+    }
+    #more-menu::before {
+      content: "";
+      position: absolute;
+      inset: -34px -30px -36px -64px;
+      z-index: -1;
+      pointer-events: none;
+      mask-image: radial-gradient(ellipse 86% 50% at 86% 50%, black 67%, transparent);
+    }
+    #more-menu .more-actions {
+      max-height: inherit;
+      overflow: auto;
+      overscroll-behavior: contain;
+      padding: 4px 4px 7px;
+    }
+    #more-menu button {
+      justify-content: flex-end;
+      text-align: end;
+      width: 100%;
+      min-height: 39px;
+      gap: 16px;
+      padding: 6px 9px;
+      font-size: 13px;
+    }
+    #more-menu button::after { width: 17px; height: 17px; margin-inline: 13px; }
+    #more-menu #edit-profile {
+      flex-direction: row-reverse;
+      justify-content: flex-start;
+      padding-block: 7px 14px;
+    }
+    #edit-profile img {
+      flex: none;
+      width: 43px;
+      height: 43px;
+      border-radius: 50%;
+      object-fit: cover;
+      box-shadow: 0 0 0 1px var(--opt-rim);
+    }
+    #edit-profile > span { min-width: 0; }
+    #edit-profile strong {
+      display: block;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 16px;
+      font-weight: 570;
+      color: var(--opt-frost);
+    }
+    #edit-profile small { font-size: 11px; color: var(--muted); }
+    #edit-profile:enabled:is(:hover, :focus-visible) small,
+    #more-menu-btn[aria-expanded="true"] svg { color: var(--opt-steel); }
+    #more-menu #clear, #clear::after { color: var(--error); text-shadow: none; }
+    #more-menu #clear:enabled:is(:hover, :focus-visible) {
+      text-shadow: 0 0 9px color-mix(in srgb, var(--error) 44%, transparent);
     }
     @media (prefers-reduced-motion: no-preference) {
-      .action-popover:not([data-mode="reaction"]) > button {
-        transition: background-color .15s ease, color .15s ease, transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-      }
-      .action-popover:not([data-mode="reaction"]) > button:hover:not(:disabled) {
-        transform: translateX(2px);
-      }
+      #more-menu button::after, #edit-profile img { transition: transform .23s var(--ease-out); }
+      #more-menu button:enabled:is(:hover, :focus-visible)::after,
+      #edit-profile:enabled:is(:hover, :focus-visible) img { transform: scale(1.1); }
     }
-    .action-popover:not([data-mode="reaction"]) > button:hover:not(:disabled) {
-      color: var(--ink);
-      background: rgba(255, 255, 255, .068);
+
+    /* The composer and its actions share the same field. Only the content moves. */
+    #plus-menu {
+      --panel-fold: none;
+      overflow: visible;
+      width: 100%;
+      max-width: none;
     }
-    :root:not([data-theme="dark"]) .action-popover:not([data-mode="reaction"]) > button:hover:not(:disabled) {
-      background: rgba(20, 21, 20, .055);
-    }
-    #more-menu {
-      min-width: 164px;
-    }
-    #more-menu > #clear {
-      margin-top: 5px;
-      padding-top: 8px;
-      border-top: 1px solid var(--opt-hairline);
-      border-top-left-radius: 0;
-      border-top-right-radius: 0;
-    }
-    #plus-menu:is(:popover-open, [data-open]) {
+    .context-actions {
       display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 3px;
-      width: min(288px, calc(100vw - 16px));
-      padding: 6px;
+      max-height: inherit;
+      overflow: auto;
+      overscroll-behavior: contain;
+      grid-template-columns: repeat(4, minmax(0, 118px));
+      justify-content: center;
+      align-content: start;
+      padding: 18px clamp(12px, 4vw, 28px) 8px;
+      color: var(--ink);
+      row-gap: 10px;
     }
-    #plus-menu > .context-menu-heading {
-      grid-column: 1 / -1;
-      margin: 1px 4px 4px;
-      padding-bottom: 5px;
-      border-bottom: 1px solid var(--opt-hairline);
+    #plus-menu button {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      padding: 8px 2px;
+      min-height: 40px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.4;
+      font-size: 12px;
+      color: var(--ink-2);
     }
-    #plus-menu > button {
-      padding: 7px 9px 7px 11px;
+    #plus-menu button:focus-visible {
+      outline: 1px dashed var(--opt-steel);
+      outline-offset: -3px;
     }
-    #message-menu[data-mode="context"] {
-      min-width: 184px;
+    #plus-menu .context-source {
+      flex-direction: column;
+      justify-content: start;
+      gap: 10px;
+      padding: 8px 2px 7px;
+      text-align: center;
+      color: var(--ink);
+      font-weight: 520;
     }
-    #message-menu[data-mode="context"] .quick-stickers {
-      margin-bottom: 5px;
-      padding: 5px 4px 8px;
-      justify-content: space-between;
+    #plus-menu .context-source svg {
+      width: 25px;
+      height: 25px;
+      stroke-width: 1.48;
+      color: var(--opt-steel);
+      filter: drop-shadow(0 1px 0 var(--opt-rim-top));
     }
-    :is(#edit-profile, #open-settings, #clear, #reply-message, #copy-message, #favorite-message) {
-      display: flex !important;
+    #plus-menu #attach-file svg { rotate: 36deg; }
+    #plus-menu button:enabled:is(:hover, :focus-visible) { color: var(--opt-steel); }
+    #plus-menu button:enabled:is(:hover, :focus-visible) svg {
+      color: var(--opt-frost);
+      filter: drop-shadow(0 2px 4px color-mix(in oklab, var(--opt-steel) 32%, transparent));
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      #plus-menu button {
+        transition: translate .22s var(--ease-out), color .16s ease, text-shadow .2s ease, opacity .16s ease, transform .12s ease;
+      }
+      #plus-menu button svg {
+        transition: translate .2s var(--ease-out), scale .18s var(--ease-out), rotate .22s var(--ease-out),
+          color .15s ease, filter .18s ease;
+      }
+      #plus-menu button:enabled:is(:hover, :focus-visible) svg { translate: 0 -2px; }
+      #plus-menu .context-source:enabled:is(:hover, :focus-visible) svg { translate: 0 -4px; scale: 1.06; }
+      #plus-menu #attach-file:enabled:is(:hover, :focus-visible) svg { rotate: 24deg; }
+      #plus-menu button:enabled:active svg { translate: 0 1px; scale: .94; }
+      #plus-menu:not(:popover-open, [data-open]) button { translate: 0 8px; }
+      @starting-style {
+        #plus-menu:is(:popover-open, [data-open]) button { translate: 0 8px; }
+        #plus-menu:is(:popover-open, [data-open]) .context-source { translate: 0 14px; }
+      }
+    }
+    @media (max-width: 345px) {
+      #plus-menu button { gap: 4px; font-size: 11px; }
+      #plus-menu .context-source { gap: 9px; }
+    }
+    @media (max-width: 300px) {
+      .context-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      #plus-menu .context-source { flex-direction: row; gap: 6px; justify-content: center; }
+      #plus-menu .context-source svg { width: 18px; height: 18px; }
+    }
+    :is(#edit-profile, #open-settings, #clear) {
+      display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
     }
-    #message-menu[data-mode="reaction"] > :is(#reply-message, #copy-message, #favorite-message) {
-      display: none !important;
-    }
-    :is(#edit-profile, #open-settings, #clear, #reply-message, #copy-message, #favorite-message)::after {
+    :is(#open-settings, #clear)::after {
       content: "";
       width: 13px;
       height: 13px;
@@ -4396,10 +4143,6 @@
       -webkit-mask-position: center;
       mask-position: center;
     }
-    #edit-profile::after {
-      -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M5 20a7 7 0 0 1 14 0'/%3E%3C/svg%3E");
-      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M5 20a7 7 0 0 1 14 0'/%3E%3C/svg%3E");
-    }
     #open-settings::after {
       -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 0 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 0 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 0 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 0 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'/%3E%3C/svg%3E");
       mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3Cpath d='M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 0 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 0 1-4 0v-.1a1.7 1.7 0 0 0-1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 0 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 0 1 0-4h.1a1.7 1.7 0 0 0 1.5-1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 0 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 0 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 0 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 0 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z'/%3E%3C/svg%3E");
@@ -4408,213 +4151,263 @@
       -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18M8 6V4h8v2M19 6v14H5V6'/%3E%3C/svg%3E");
       mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 6h18M8 6V4h8v2M19 6v14H5V6'/%3E%3C/svg%3E");
     }
-    #reply-message::after {
-      -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 14L4 9l5-5'/%3E%3Cpath d='M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20'/%3E%3C/svg%3E");
-      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M9 14L4 9l5-5'/%3E%3Cpath d='M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5V20'/%3E%3C/svg%3E");
+    #project-menu {
+      --menu-layout: flex;
+      flex-direction: column;
+      width: min(368px, calc(100vw - 16px));
+      height: min(288px, var(--menu-space));
+      padding: 5px 14px 8px;
+      font-size: 12px;
     }
-    #copy-message::after {
-      -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='12' height='12' rx='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E");
-      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='9' y='9' width='12' height='12' rx='2'/%3E%3Cpath d='M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'/%3E%3C/svg%3E");
+    #project-menu .panel-search {
+      flex: none;
+      padding: 10px 4px;
+      border-bottom: 1px solid var(--opt-hairline);
     }
-    #favorite-message::after {
-      -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolygon points='12 3 15 9 21.5 9.8 16.7 14.3 17.9 21 12 17.7 6.1 21 7.3 14.3 2.5 9.8 9 9'/%3E%3C/svg%3E");
-      mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolygon points='12 3 15 9 21.5 9.8 16.7 14.3 17.9 21 12 17.7 6.1 21 7.3 14.3 2.5 9.8 9 9'/%3E%3C/svg%3E");
-    }
-    :is(#project-menu, #composer-options) {
-      width: min(320px, calc(100vw - 16px));
-      max-height: min(300px, calc(100dvh - 16px));
+    #project-menu .panel-search:focus-visible { border-bottom-color: var(--opt-steel); }
+    #project-menu .project-results {
+      flex: 1;
+      min-height: 46px;
+      overflow-y: auto;
       overscroll-behavior: contain;
+      padding: 5px 0;
     }
-    :is(#project-menu, #composer-options) > button { overflow-wrap: anywhere; }
+    #project-menu .choose-project-folder {
+      flex: none;
+      border-top: 1px solid var(--opt-hairline);
+      color: var(--opt-steel);
+      padding-inline-start: 3px;
+    }
+    .project-results button:disabled { padding-right: 24px; }
+    .project-results button:disabled::after { content: "✓"; position: absolute; right: 7px; top: 7px; }
+    #project-menu .project-results button { padding-inline-start: 25px; }
+    .project-results button::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto calc(100% - 16px) 10px;
+      width: 9px;
+      border-inline-start: 1px solid var(--opt-rim);
+      border-bottom: 1px solid var(--opt-rim);
+    }
+    .project-results button:has(~ button:not([hidden]))::before {
+      bottom: 0;
+      border-bottom: 0;
+      background: linear-gradient(var(--opt-rim), var(--opt-rim)) left 15px / 100% 1px no-repeat;
+    }
+    :is(#project-menu, #composer-options) button {
+      display: grid;
+      grid-template-columns: 16px minmax(0, 1fr);
+      width: 100%;
+      align-items: start;
+      gap: 10px;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+      white-space: normal;
+    }
     :is(#project-menu, #composer-options) small {
       display: block;
       margin-top: 2px;
       color: var(--muted);
+      font-size: 11px;
+      text-shadow: none;
     }
-    :is(#project-menu, #composer-options) > .hint { margin: 5px 9px; }
-    #composer-options > button {
-      display: grid;
-      grid-template-columns: 16px minmax(0, 1fr);
-      align-items: start;
-      gap: 8px;
+    .project-results small { font-family: ui-monospace, Consolas, monospace; }
+    :is(#project-menu, #composer-options) .hint { margin: 16px 10px; overflow-wrap: anywhere; }
+    #composer-options {
+      width: min(392px, calc(100vw - 16px));
+      height: min(226px, var(--menu-space));
+      font-size: 12px;
+      padding: 21px 13px 10px;
+      scroll-padding-block: 21px 10px;
+      mask-image: linear-gradient(transparent, black 23px, black calc(100% - 8px), transparent),
+        linear-gradient(to right, transparent, black 13px, black calc(100% - 13px), transparent);
+      mask-composite: intersect;
     }
-    #composer-options > button[aria-selected="true"] {
-      color: var(--opt-frost);
-      background: var(--opt-active-wash);
+    #composer-options > button[aria-selected="true"] { color: var(--opt-frost); }
+    #composer-options > button[aria-selected="true"] .context-icon {
+      color: var(--opt-steel);
+      filter: drop-shadow(0 0 4px var(--opt-glow));
     }
-    .context-menu-heading {
-      margin: 5px 12px 6px;
-      font-size: 10px;
-      font-weight: 600;
-      letter-spacing: .08em;
-      text-transform: uppercase;
-      color: var(--muted);
-    }
-    #plus-menu > button {
-      display: flex;
-      align-items: center;
-      gap: 8px;
+    #composer-options > button[aria-selected="true"]::before {
+      content: "";
+      position: absolute;
+      inset: 10px auto auto 0;
+      width: 2px;
+      height: 13px;
+      background: var(--opt-steel);
+      box-shadow: 0 0 6px var(--opt-glow);
     }
     .context-icon { width: 16px; height: 16px; flex: none; object-fit: contain; }
     svg.context-icon { fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
     .danger-action { color: var(--error); }
-    .action-popover:not([data-mode="reaction"]) > .danger-action:hover:not(:disabled) {
-      color: var(--error);
-      background: color-mix(in oklab, var(--error) 10%, transparent);
-    }
-    .quick-stickers {
-      display: flex;
-      align-items: center;
-      gap: 4px;
-      margin-bottom: 4px;
-      padding: 6px 4px;
-      border-bottom: 1px solid var(--opt-hairline);
-    }
-    .quick-stickers > button {
-      flex: 0 1 30px;
-      min-width: 0;
-      padding: 3px;
-      border: 0;
-      border-radius: 0;
-      background: transparent;
-    }
-    .quick-stickers > button:hover:not(:disabled) {
-      background: transparent;
-      transform: translate3d(0, -1.5px, 0) scale(1.08);
-      filter: drop-shadow(0 3px 8px var(--opt-glow));
-    }
 
-    /* Spatial Optical Glass Reaction Bar */
-    #message-menu[data-mode="reaction"] {
-      min-width: 0;
-      padding: 8px 10px;
-      border-radius: 0;
-      corner-shape: initial;
-      background: var(--opt-glass-bg);
-      backdrop-filter: blur(28px) saturate(175%);
-      -webkit-backdrop-filter: blur(28px) saturate(175%);
-      border: 1px solid var(--opt-glass-rim);
-      border-top-color: var(--opt-glass-rim-top);
-      box-shadow: var(--opt-glass-shadow);
+    /* Keep the actions by the pointer and let the quick reactions bow away from it. */
+    #message-menu {
+      width: min(286px, calc(100vw - 16px));
       overflow: visible;
+      --outward: -1;
     }
-    #message-menu[data-mode="reaction"]:is(:popover-open, [data-open]) {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 4px;
-    }
-    #message-menu[data-mode="reaction"] .quick-stickers {
-      margin: 0;
-      padding: 4px 2px;
-      border: 0;
-      gap: 5px;
-    }
-    #message-menu[data-mode="reaction"] .quick-stickers > button,
-    #reaction-drawer > button {
-      position: relative;
-      display: grid;
-      place-items: center;
-      width: 34px;
-      height: 34px;
-      min-height: 34px;
-      padding: 3px;
-      border: 1px solid transparent;
-      border-radius: 0;
-      background: transparent;
-      transition: transform .2s cubic-bezier(.16, 1, .3, 1), border-color .18s ease, background-color .18s ease, filter .18s ease;
-    }
-    #message-menu[data-mode="reaction"] .quick-stickers > button img,
-    #reaction-drawer > button img {
-      width: 26px;
-      height: 26px;
-      object-fit: contain;
-      filter: drop-shadow(0 2px 5px rgba(0, 0, 0, .38));
-    }
-    #message-menu[data-mode="reaction"] .quick-stickers > button:hover,
-    #reaction-drawer > button:hover {
-      background: transparent;
-      border-color: color-mix(in oklab, var(--opt-frost) 36%, transparent);
-      transform: scale(1.08);
-      filter: drop-shadow(0 4px 10px var(--opt-glow));
-      z-index: 2;
-    }
-    #message-menu[data-mode="reaction"] :is(.quick-stickers, #reaction-drawer) > button[data-active="true"] {
-      background: var(--opt-active-wash);
-      border-color: color-mix(in oklab, var(--opt-frost) 52%, transparent);
-      box-shadow: 0 0 10px color-mix(in oklab, var(--opt-glow) 45%, transparent);
-    }
-    #message-menu[data-mode="reaction"] .reaction-category {
-      position: relative;
-      width: auto;
-      padding: 5px 10px 6px;
-      font-size: 11px;
-      letter-spacing: .04em;
-      color: var(--muted);
-      border: 0;
-      border-radius: 0;
-      transition: color .18s ease;
-    }
-    #message-menu[data-mode="reaction"] .reaction-category::after {
+    #message-menu[data-side="below"] { --outward: 1; }
+    #message-menu::before {
       content: "";
       position: absolute;
-      inset: auto 8px 0 8px;
-      height: 1.5px;
-      background: var(--ink);
-      opacity: 0;
-      transform: scaleX(0);
+      inset: -25px -34px;
+      z-index: -1;
       pointer-events: none;
+      /* Fade to zero on each axis even when the reaction drawer changes height. */
+      mask-image: radial-gradient(ellipse 50% 96%, black 72%, transparent),
+        radial-gradient(ellipse 100% 50%, black 76%, transparent);
+      mask-composite: intersect;
     }
+    .message-options {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      max-height: inherit;
+      padding: 10px 12px;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    #message-menu[data-mode="context"] { width: min(252px, calc(100vw - 16px)); }
+    #message-menu[data-mode="context"] .message-options { row-gap: 5px; }
+    #message-menu[data-mode="context"][data-side="below"] .quick-stickers { grid-row: 2; }
+    #message-menu[data-mode="context"] #reaction-panel,
+    #message-menu[data-mode="reaction"] .message-commands { display: none; }
+    .message-commands {
+      grid-column: 1 / -1;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      position: relative;
+    }
+    /* A single reflection travels between the three actions. */
+    .message-commands::before {
+      content: "";
+      position: absolute;
+      inset: 0 auto 0 calc(100% / 3);
+      width: calc(100% / 3);
+      opacity: 0;
+      pointer-events: none;
+      color: var(--opt-steel);
+      background: radial-gradient(ellipse closest-side, color-mix(in srgb, currentColor 16%, transparent), transparent);
+    }
+    .message-commands:has(:enabled:is(:hover, :focus-visible))::before { opacity: 1; }
+    .message-commands:has(#reply-message:enabled:is(:hover, :focus-visible))::before { translate: -100% 0; }
+    .message-commands:has(#favorite-message:enabled:is(:hover, :focus-visible))::before {
+      translate: 100% 0;
+      color: var(--opt-amber);
+    }
+    .message-commands button {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+      gap: 5px;
+      padding: 7px 1px;
+      line-height: 1.4;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      font-weight: 540;
+    }
+    .message-commands svg.context-icon {
+      width: 21px;
+      height: 21px;
+      color: var(--opt-steel);
+      filter: drop-shadow(0 0 4px color-mix(in srgb, currentColor 26%, transparent));
+    }
+    .message-commands button:enabled:is(:hover, :focus-visible) {
+      color: var(--opt-frost);
+      text-shadow: var(--opt-text-glow);
+    }
+    .message-commands button:enabled:is(:hover, :focus-visible) svg {
+      filter: drop-shadow(0 0 5px color-mix(in srgb, currentColor 65%, transparent));
+    }
+    #copy-message:not([data-copied="true"]) svg > path, #copy-message[data-copied="true"] use { display: none; }
+    #copy-message[data-copied="true"] { color: var(--online); }
+    #copy-message[data-copied="false"] { color: var(--error); }
+    #copy-message[data-copied] svg { color: inherit; }
+    #favorite-message[data-favorited="true"] {
+      color: light-dark(#995300, #ffd466);
+      text-shadow: 0 0 9px light-dark(rgb(233 153 44 / .4), rgb(255 200 91 / .6));
+    }
+    .quick-stickers {
+      grid-column: 1 / -1;
+      grid-row: 1;
+      display: flex;
+      align-items: center;
+      justify-content: space-evenly;
+      padding-block: 4px;
+    }
+    .quick-stickers:has(> :nth-child(4)) > :is(:first-child, :last-child) {
+      translate: 0 calc(-4px * var(--outward));
+    }
+    .quick-stickers > :nth-child(3):nth-last-child(3) {
+      translate: 0 calc(2px * var(--outward));
+    }
+    :is(.quick-stickers, #reaction-drawer) .sticker-choice {
+      width: 37px;
+      height: 37px;
+      max-width: 100%;
+      padding: 3px;
+    }
+    :is(.quick-stickers, #reaction-drawer) [aria-pressed="true"]::after {
+      content: "";
+      position: absolute;
+      inset: auto 28% -2px;
+      height: 2px;
+      background: var(--opt-steel);
+      box-shadow: 0 0 7px var(--opt-steel);
+    }
+    #message-menu .reaction-category {
+      grid-row: 2;
+      color: var(--ink-2);
+      padding: 6px 2px;
+      text-align: center;
+      white-space: normal;
+      line-height: 1.4;
+    }
+    #message-menu:has(.reaction-category[hidden]) .reaction-category { grid-column: 1 / -1; }
+    #message-menu .reaction-category:is(:hover, :focus-visible) { color: var(--opt-frost); }
+    #message-menu .reaction-category[aria-expanded="true"] {
+      color: var(--opt-steel);
+      text-decoration: underline;
+      text-underline-offset: 5px;
+    }
+    #reaction-panel {
+      display: flex;
+      flex-direction: column;
+      grid-column: 1 / -1;
+      grid-row: 3;
+      height: clamp(84px, var(--menu-space) - 98px, 218px);
+      overflow: hidden;
+    }
+    #reaction-panel[inert] { height: 0; }
+    #message-menu[data-mode="reaction"][data-side="above"] .quick-stickers { grid-row: 3; }
+    #message-menu[data-side="above"] #reaction-panel { grid-row: 1; }
     @media (prefers-reduced-motion: no-preference) {
-      #message-menu[data-mode="reaction"] .reaction-category::after {
-        transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), opacity 160ms ease;
+      #reaction-panel { transition: height .22s var(--ease-out); }
+      .message-commands::before { transition: translate .23s var(--ease-out), color .2s ease, opacity .16s ease; }
+      .message-commands svg { transition: translate .18s var(--ease-out), filter .18s ease; }
+      #reply-message:enabled:is(:hover, :focus-visible) svg { translate: -3px 0; }
+      #copy-message:enabled:is(:hover, :focus-visible) svg { translate: 0 -2px; }
+      #favorite-message:enabled:is(:hover, :focus-visible) svg { translate: 0 2px; }
+      .quick-stickers .sticker-choice:is(:has(+ :hover), :hover + *) img {
+        transform: translateY(calc(1px * var(--outward))) scale(1.06);
+      }
+      .quick-stickers .sticker-choice:enabled:is(:hover, :focus-visible) img {
+        transform: translateY(calc(4px * var(--outward))) scale(1.24);
       }
     }
-    #message-menu[data-mode="reaction"] #reaction-more-btn {
-      margin-left: 2px;
-      border-left: 1px solid var(--opt-hairline);
-    }
-    #message-menu[data-mode="reaction"] .reaction-category:hover {
-      background: transparent;
-      color: var(--ink);
-    }
-    #message-menu[data-mode="reaction"] .reaction-category[aria-expanded="true"] {
-      background: transparent;
-      color: var(--ink);
-      font-weight: 600;
-      text-shadow: none;
-    }
-    #message-menu[data-mode="reaction"] .reaction-category[aria-expanded="true"]::after {
-      opacity: 1;
-      transform: scaleX(1);
-    }
-    #message-menu[data-mode="reaction"] .reaction-category[aria-expanded="true"]:hover {
-      background: transparent;
-      color: var(--ink);
-    }
-    .reaction-search-wrap {
-      flex-basis: 100%;
-      margin-top: 5px;
-      height: 30px;
-    }
-    .reaction-search-wrap:has(> #reaction-search[hidden]) {
-      display: none;
-    }
+    .reaction-search-wrap { flex: none; height: 32px; margin-inline: 5px; }
     #reaction-drawer {
-      flex-basis: 100%;
       display: grid;
+      flex: 1;
       grid-template-columns: repeat(5, minmax(0, 1fr));
-      gap: 4px;
-      width: min(226px, calc(100vw - 28px));
-      max-height: min(198px, 44dvh);
-      margin-top: 5px;
-      padding: 8px 6px 10px;
-      border-top: 1px solid var(--opt-hairline);
+      align-content: start;
+      justify-items: center;
+      gap: 7px 3px;
+      padding: 8px 0;
       overflow-y: auto;
       overscroll-behavior: contain;
     }
-    #reaction-drawer[hidden] { display: none; }
-
     .reply-preview {
       display: flex;
       align-items: center;
@@ -4705,7 +4498,7 @@
         linear-gradient(135deg, #68beff 0%, #3b82f6 56%, #6366f1 100%);
       filter: drop-shadow(0 0 4px rgba(59, 130, 246, .34));
     }
-    .attachment-list { display: flex; gap: 5px; margin-bottom: 5px; overflow-x: auto; padding-bottom: 3px; scrollbar-width: thin; }
+    .attachment-list { display: flex; gap: 5px; margin-bottom: 5px; overflow-x: auto; padding-bottom: 3px; }
     .attachment-item {
       flex: 0 0 auto;
       display: flex;
@@ -4728,7 +4521,7 @@
 
     /* Unified elastic expand (with poised slight overshoot) + zero-hitch collapse (0.00px before display:none!) */
     @media (prefers-reduced-motion: no-preference) {
-      :is(#quote-preview, #attachment-list, #selection-bar, .sticker-sheet) {
+      :is(#quote-preview, #attachment-list, #selection-bar) {
         block-size: auto;
         overflow: hidden;
         transition:
@@ -4740,7 +4533,7 @@
           transform var(--composer-expand-duration) var(--ease-soft-expand),
           display var(--composer-expand-duration) allow-discrete;
       }
-      :is(#quote-preview, #attachment-list, #selection-bar, .sticker-sheet)[hidden] {
+      :is(#quote-preview, #attachment-list, #selection-bar)[hidden] {
         display: none;
         block-size: 0;
         padding-block: 0;
@@ -4758,7 +4551,7 @@
           display var(--composer-collapse-duration) allow-discrete;
       }
       @starting-style {
-        :is(#quote-preview, #attachment-list, #selection-bar, .sticker-sheet):not([hidden]) {
+        :is(#quote-preview, #attachment-list, #selection-bar):not([hidden]) {
           block-size: 0;
           padding-block: 0;
           margin-block: 0;
@@ -4767,34 +4560,42 @@
           transform: translateY(3px);
         }
       }
-      #drawer {
-        block-size: auto;
-        transition: block-size .42s var(--ease-soft-expand);
-      }
     }
 
     dialog {
       max-width: min(320px, calc(100% - 28px));
       padding: 16px;
-      border-radius: 10px;
+      border-radius: 0;
       border: 1px solid var(--border-2);
       background: var(--sheet-bg);
       color: var(--ink);
       box-shadow: var(--sheet-sh);
       transform-origin: var(--dialog-origin, center);
     }
-    dialog:not(#profile-dialog, #child-thread, #codex-dialog, #diff-dialog) {
-      padding: 16px 20px 16px;
-      border-radius: 0;
-      corner-shape: initial;
-      border: 1px solid var(--opt-glass-rim);
-      border-top-color: var(--opt-glass-rim-top);
-      background: var(--opt-glass-bg);
-      backdrop-filter: blur(28px) saturate(175%);
-      -webkit-backdrop-filter: blur(28px) saturate(175%);
-      box-shadow: var(--opt-glass-shadow);
-      overflow: hidden;
+    dialog.decision {
+      width: min(328px, calc(100vw - 32px));
+      max-width: none;
+      padding: 12px;
+      border: 0;
+      background: none;
+      box-shadow: none;
+      overflow-wrap: anywhere;
     }
+    dialog.decision::backdrop {
+      background: var(--opt-surface);
+      backdrop-filter: blur(20px) saturate(110%);
+    }
+    .decision h2 {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border: 0;
+      font-size: 16px;
+      padding: 0;
+      margin: 0 0 12px;
+    }
+    .decision h2 svg { width: 23px; height: 23px; color: var(--error); }
+    .decision p { margin: 0; line-height: 1.75; }
     dialog::backdrop {
       background: var(--scrim);
       backdrop-filter: blur(4px);
@@ -4818,7 +4619,7 @@
     }
     @media (prefers-reduced-motion: no-preference) {
       :is(.sticker-sheet, .action-popover, dialog) {
-        transform: translate3d(var(--panel-push, 0px), var(--panel-shift, -5px), 0) scale(.975);
+        transform: var(--panel-fold, translate3d(0, var(--panel-shift, -5px), 0) scale(.975));
       }
       .conversation-panel {
         transform: translate3d(var(--panel-push, 0px), 0, 0);
@@ -4829,9 +4630,9 @@
         transform: none;
       }
       @starting-style {
-        :is(.sticker-sheet, .action-popover, dialog):is(:not([hidden]), :popover-open, [data-open], [open]:not([data-closing])) {
+        .sticker-sheet:not([hidden]), .action-popover:is(:popover-open, [data-open]), dialog[open]:not([data-closing]) {
           opacity: 0;
-          transform: translate3d(var(--panel-push, 0px), var(--panel-shift, -5px), 0) scale(.975);
+          transform: var(--panel-fold, translate3d(0, var(--panel-shift, -5px), 0) scale(.975));
         }
         .conversation-panel:not([hidden]) {
           opacity: 0;
@@ -4840,7 +4641,7 @@
         dialog[open]:not([data-closing])::backdrop { opacity: 0; }
       }
       @starting-style {
-        .sticker-choice { opacity: 0; transform: translateY(3px); }
+        .sticker-choice { opacity: 0; }
       }
       .sticker-choice { transition: opacity .18s var(--ease-out), transform .18s var(--ease-out); }
     }
@@ -4861,22 +4662,19 @@
       display: flex;
       justify-content: flex-end;
       align-items: center;
-      gap: 12px;
-      margin: 16px -20px -16px;
-      padding: 11px 18px;
-      background: color-mix(in oklab, var(--bg-canvas) 38%, transparent);
-      border-top: 1px solid var(--opt-hairline);
+      gap: 22px;
+      margin-top: 18px;
     }
     .settings-head {
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 12px;
-      margin: 0 0 10px;
-      padding-bottom: 8px;
-      border-bottom: 1px solid var(--opt-hairline);
+      flex: none;
+      margin: 0;
+      padding: 15px var(--panel-gutter) 8px;
     }
-    #settings-dialog .settings-head h2 {
+    .settings-head h2 {
       margin: 0;
       padding: 0;
       border: 0;
@@ -4884,8 +4682,8 @@
     .settings-close {
       position: relative;
       flex: none;
-      width: 26px;
-      height: 26px;
+      width: 32px;
+      height: 32px;
       margin: -4px -5px -4px 0;
       padding: 0;
       border: 0;
@@ -4933,14 +4731,8 @@
         transform: translate(-50%, -50%) rotate(45deg) scaleX(.86);
       }
     }
-    @media (prefers-reduced-motion: reduce) {
-      .settings-close-bar.is-a { transform: translate(-50%, -50%) rotate(45deg); }
-      .settings-close-bar.is-b { transform: translate(-50%, -50%) rotate(-45deg); }
-    }
-    #settings-dialog #sender-status:has(+ #sender-error[hidden]),
-    #settings-dialog #sender-error:last-child {
-      margin-bottom: 0;
-    }
+    .settings-close-bar.is-a { transform: translate(-50%, -50%) rotate(45deg); }
+    .settings-close-bar.is-b { transform: translate(-50%, -50%) rotate(-45deg); }
     #language-option,
     #voice-option { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 12px 0 4px; padding-bottom: 11px; border-bottom: 1px solid var(--opt-hairline); }
     #language-choices {
@@ -5007,35 +4799,12 @@
       border-color: var(--opt-frost);
       transform: rotate(45deg) scale(1.12);
     }
-    #language-choices button[aria-pressed="true"] {
-      color: var(--opt-frost);
-      background: transparent;
-      font-weight: 600;
-      text-shadow: 0 0 10px rgba(232, 246, 255, .36);
-    }
+    #language-choices button[aria-pressed="true"] { color: var(--opt-steel); }
     #language-choices button[aria-pressed="true"]::before {
-      background: var(--opt-frost);
-      border-color: var(--opt-frost);
-      box-shadow: 0 0 10px rgba(232, 246, 255, .90), 0 0 18px rgba(146, 208, 232, .45);
+      background: var(--opt-steel);
+      border-color: var(--opt-steel);
+      box-shadow: 0 0 8px color-mix(in oklab, var(--opt-steel) 42%, transparent);
       transform: rotate(45deg) scale(1.15);
-    }
-    #language-choices button[aria-pressed="true"]:hover:not(:disabled) {
-      color: var(--opt-frost);
-      background: transparent;
-    }
-    :root:not([data-theme="dark"]) #language-choices button[aria-pressed="true"] {
-      color: #141514;
-      background: transparent;
-      text-shadow: none;
-    }
-    :root:not([data-theme="dark"]) #language-choices button[aria-pressed="true"]::before {
-      background: #141514;
-      border-color: #141514;
-      box-shadow: 0 0 8px rgba(31, 111, 122, .28);
-    }
-    :root:not([data-theme="dark"]) #language-choices button[aria-pressed="true"]:hover:not(:disabled) {
-      color: #141514;
-      background: transparent;
     }
     #sender-option { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 14px 0 5px; }
     #sender-option input[type="checkbox"],
@@ -5078,9 +4847,8 @@
     }
     #sender-option input[type="checkbox"]:checked,
     #settings-dialog #voice[aria-pressed="true"] {
-      border-color: color-mix(in oklab, var(--opt-frost) 54%, transparent);
-      background: var(--opt-active-wash);
-      box-shadow: inset 0 0 10px color-mix(in oklab, var(--opt-frost) 14%, transparent), 0 0 12px color-mix(in oklab, var(--opt-glow) 32%, transparent);
+      border-color: var(--opt-steel);
+      background: color-mix(in oklab, var(--opt-steel) 13%, transparent);
     }
     #settings-dialog #voice[data-playing="true"] {
       border-color: var(--opt-steel);
@@ -5119,38 +4887,253 @@
       }
     }
     #settings-dialog .error { color: var(--error); }
-    #settings-dialog { max-height: calc(100% - 32px); overflow: auto; }
-    :is(#workflow-settings, #runtime-settings) {
-      margin-top: 15px;
-      padding-top: 12px;
+    dialog:is(#settings-dialog, #codex-dialog) {
+      --panel-gutter: clamp(17px, 6vw, 28px);
+      --view-height: min(100dvh, var(--panel-height, 100dvh));
+      box-sizing: border-box;
+      max-width: none;
+      max-height: var(--view-height);
+      padding: 0;
+      border: none;
+      margin: 0;
+      flex-direction: column;
+      overflow: hidden;
+      container-type: inline-size;
+      font-size: 13px;
+      background: var(--opt-surface);
+      backdrop-filter: blur(25px) saturate(135%);
+      box-shadow: none;
+    }
+    :is(#settings-dialog, #codex-dialog)[open] { display: flex; }
+
+    /* Tab content and late diagnostics scroll independently of the navigation. */
+    #settings-dialog {
+      --panel-fold: translateX(28px);
+      inset: 0 0 auto auto;
+      width: min(480px, 100vw);
+      height: var(--view-height);
+    }
+    #settings-dialog .settings-head { padding-block: clamp(15px, 4dvh, 32px) 15px; }
+    #settings-title { font-size: 19px; font-weight: 550; }
+    dialog#codex-dialog {
+      --panel-fold: translateY(28px);
+      inset: auto 0 calc(100dvh - var(--view-height));
+      margin-inline: auto;
+      width: min(620px, 100vw);
+      height: min(620px, 78dvh, var(--view-height));
+    }
+    #codex-dialog .settings-head {
+      padding-block: 17px 14px;
+      box-shadow: inset 0 1px var(--opt-rim);
+    }
+    #codex-title {
+      font-size: 16px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    #codex-title::before {
+      content: "";
+      background: var(--opt-steel);
+      width: 7px;
+      height: 7px;
+      transform: rotate(45deg);
+    }
+    #codex-dialog[data-outcome="failed"] #codex-title::before { background: var(--error); }
+    .panel-content {
+      flex: 1;
+      min-height: 0;
+      margin: 0;
+      padding: 16px var(--panel-gutter) 24px;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    .panel-content :where(button, input, textarea) { border-radius: 0; }
+    .panel-content p { margin: 5px 0; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+    .panel-content :is(p, dl):empty { display: none; }
+    #settings-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      flex: none;
+      margin-inline: var(--panel-gutter);
+      border-bottom: 1px solid var(--opt-hairline);
+      position: relative;
+    }
+    #settings-tabs button {
+      border: 0;
+      padding: 9px 3px 12px;
+      font-size: 12.5px;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      line-height: 1.3;
+      background: none;
+      color: var(--ink-2);
+    }
+    #settings-tabs button:is(:hover, :focus-visible) { color: var(--opt-frost); text-shadow: var(--opt-text-light); }
+    #settings-tabs button[aria-selected="true"] { color: var(--opt-steel); text-shadow: var(--opt-text-glow); }
+    #settings-tabs::after {
+      position: absolute;
+      content: "";
+      left: 0;
+      bottom: -1px;
+      height: 2px;
+      width: calc(100% / 3);
+      background: radial-gradient(ellipse 24px 2px, var(--opt-steel) 34%, transparent);
+      filter: drop-shadow(0 0 4px var(--opt-glow));
+      pointer-events: none;
+    }
+    #settings-tabs:has(#tab-workflow[aria-selected="true"])::after { transform: translateX(100%); }
+    #settings-tabs:has(#tab-runtime[aria-selected="true"])::after { transform: translateX(200%); }
+    @media (prefers-reduced-motion: no-preference) {
+      #settings-tabs::after { transition: transform .24s var(--ease-soft-expand); }
+      #settings-dialog [role="tabpanel"] { transition: opacity .18s var(--ease-out), translate .22s var(--ease-out); }
+      @starting-style {
+        #settings-dialog [role="tabpanel"]:not([hidden]) { opacity: 0; translate: var(--tab-shift, 0) 0; }
+      }
+    }
+    #language-option { margin-top: 0; }
+    #sender-logs { user-select: text; }
+    #sender-description, #sender-logs, #workflow-hint, #workflow-limit-hint, #runtime-setup p {
+      color: var(--ink-2); font-size: 11.5px; line-height: 1.6;
+    }
+    .panel-content .signal-status { display: flex; align-items: baseline; gap: 9px; margin-top: 14px; }
+    .signal-status::before {
+      content: "";
+      flex: none;
+      width: 6px;
+      height: 6px;
+      background: var(--muted);
+      transform: translateY(-1px) rotate(45deg);
+    }
+    .signal-status[data-state="online"]::before { background: var(--online); box-shadow: 0 0 7px var(--online); }
+    .signal-status[data-state="waiting"]::before { background: light-dark(#97621d, #efc390); }
+    .signal-status[data-state="error"]::before { background: var(--error); }
+    #runtime-busy-warning, .signal-status[data-state="error"] { color: var(--error); }
+    #settings-dialog fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
+    .workflow-option, .workflow-choices, .workflow-choices label, .panel-actions, .section-caption {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+    }
+    .workflow-option { justify-content: space-between; gap: 2px 12px; min-height: 36px; margin-bottom: 6px; }
+    .workflow-option > span { color: var(--ink-2); font-size: 12px; }
+    .workflow-choices { gap: 2px 15px; }
+    .workflow-choices label { min-height: 32px; cursor: pointer; color: var(--muted); gap: 7px; font-size: 12px; }
+    .workflow-choices label:is(:hover, :focus-within, :has(:checked)) { color: var(--opt-frost); }
+    .workflow-choices label:has(:checked) { color: var(--opt-steel); text-shadow: var(--opt-text-glow); }
+    .workflow-choices input {
+      appearance: none;
+      width: 7px;
+      height: 7px;
+      margin: 0 1px;
+      border: 1px solid currentColor;
+      color: inherit;
+      transform: rotate(45deg);
+      cursor: inherit;
+    }
+    .workflow-choices input:checked { background: currentColor; box-shadow: 0 0 6px var(--opt-glow); }
+    .workflow-choices input:focus-visible { outline-offset: 4px; }
+    #workflow-context-limit, #runtime-codex-exe, #workflow-instruction {
+      box-sizing: border-box;
+      min-width: 0;
+      width: 100%;
+      padding: 7px 0;
+      border: 0;
+      border-bottom: 1px solid var(--border-2);
+      color: var(--ink);
+      background: transparent;
+      font: inherit;
+      line-height: 1.55;
+      outline: none;
+    }
+    #workflow-context-limit { width: 10ch; text-align: end; font-variant-numeric: tabular-nums; }
+    #workflow-options { display: flow-root; overflow: clip; }
+    #workflow-options[inert] { height: 0; opacity: 0; }
+    @media (prefers-reduced-motion: no-preference) {
+      #workflow-options {
+        interpolate-size: allow-keywords;
+        transition: height .22s var(--ease-out), opacity .14s ease;
+      }
+    }
+    #workflow-instruction {
+      min-height: 132px;
+      max-height: none;
+      height: clamp(160px, 32dvh, 340px);
+      resize: vertical;
       border-top: 1px solid var(--opt-hairline);
+      padding: 10px 0;
+      font-size: 12.5px;
+      line-height: 1.72;
+      white-space: pre-wrap;
     }
-    :is(#workflow-settings, #runtime-settings) summary { cursor: pointer; font-size: 13px; font-weight: 600; }
-    :is(#workflow-settings-fields, #runtime-settings-fields) { border: 0; padding: 0; margin: 12px 0 0; min-width: 0; }
-    .workflow-option {
-      display: flex; align-items: center; justify-content: space-between;
-      gap: 10px; margin: 0 0 11px; font-size: 12px;
+    #workflow-settings:has(#workflow-expand[aria-expanded="true"]) #workflow-instruction {
+      height: max(150px, calc(var(--view-height) - 280px)) !important;
     }
-    :is(#workflow-settings, #runtime-settings) :is(select, input, textarea) {
-      background: var(--bg-well); color: var(--ink);
-      border: 1px solid var(--border-1); border-radius: 0;
-      padding: 6px 8px; font: inherit; min-width: 0;
+    :is(#workflow-context-limit, #runtime-codex-exe, #workflow-instruction):focus-visible {
+      border-bottom-color: var(--opt-frost);
+      box-shadow: 0 4px 9px -7px var(--opt-frost);
     }
-    #workflow-context-limit { width: 100px; }
-    #workflow-instruction { display: block; width: 100%; min-height: 160px; resize: vertical; margin-top: 7px; line-height: 1.5; font-size: 12px; box-sizing: border-box; }
-    .workflow-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0 0; }
-    #workflow-settings #workflow-status { margin: 8px 0 0; font-size: 11px; }
-    #runtime-info { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 10px; font-size: 11px; }
-    #runtime-info dt { color: var(--ink-2); }
-    #runtime-info dd { margin: 0; overflow-wrap: anywhere; }
-    #runtime-codex-exe { width: 100%; box-sizing: border-box; margin: 6px 0; }
-    #runtime-settings :is(p, pre) { font-size: 11px; margin: 6px 0; overflow-wrap: anywhere; }
-    #runtime-setup-command { white-space: pre-wrap; user-select: text; }
-    /* Deep obsidian optical glass for Codex task & diff surfaces */
-    #codex-dialog,
+    .section-caption {
+      color: var(--ink);
+      margin: 16px 0 6px;
+      gap: 12px;
+      font-size: 12px;
+      letter-spacing: .025em;
+      font-weight: 600;
+    }
+    .section-caption::after { content: ""; height: 1px; background: var(--opt-hairline); flex: 1; }
+    .section-caption > :nth-child(2) { order: 1; font-weight: 400; }
+    .panel-actions { gap: 4px 12px; margin-top: 10px; }
+    .panel-content .quiet, .panel-commit { padding: 6px 0; min-height: 32px; white-space: normal; }
+    .panel-commit {
+      margin-inline-start: auto; border: none; font-size: 12.5px; font-weight: 650; color: var(--opt-frost);
+    }
+    .panel-commit:enabled { text-shadow: var(--opt-text-light); }
+    .panel-commit:enabled::before { content: "✓"; margin-inline-end: 6px; }
+    .panel-commit:enabled:is(:hover, :focus-visible) { background: transparent; text-shadow: var(--opt-text-glow); }
+    :is(#runtime-status, #workflow-status, #codex-log-state) { font-size: 11.5px; }
+    #runtime-codex-exe { margin: 5px 0 0; }
+    #runtime-codex-detected, .panel-content pre, .diagnostic-values dd, #runtime-models, #codex-log, #codex-failure-reason {
+      overflow-wrap: anywhere; user-select: text; -webkit-user-select: text;
+    }
+    #runtime-codex-detected, .panel-content pre, .diagnostic-values dd, #runtime-models dd, #codex-usage {
+      font: 11.5px/1.55 ui-monospace, Consolas, monospace; white-space: pre-wrap;
+    }
+    .panel-content pre { margin: 4px 0; }
+    .diagnostic-values {
+      display: grid;
+      grid-template-columns: fit-content(36%) minmax(0, 1fr);
+      align-items: baseline;
+      gap: 8px 14px;
+      margin: 10px 0;
+      font-size: 12px;
+    }
+    .diagnostic-values dt { color: var(--ink-2); }
+    .diagnostic-values dd { margin: 0; }
+    #runtime-models {
+      display: grid;
+      grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+      align-items: baseline;
+      gap: 0 12px;
+      font-size: 12px;
+    }
+    #runtime-models dt, #runtime-models dd { padding: 7px 0; margin: 0; }
+    #runtime-models dt span { margin-inline-start: 6px; color: var(--accent); font-size: 10.5px; }
+    #runtime-models dd { display: flex; flex-wrap: wrap; gap: 1px 9px; color: var(--muted); }
+    #runtime-models strong { color: var(--opt-frost); font-weight: 600; }
+    #runtime-setup { border-top: 1px solid var(--opt-hairline); margin-top: 16px; padding-top: 9px; }
+    @container (max-width: 355px) {
+      #language-option { flex-wrap: wrap; gap: 8px; }
+      .workflow-option { gap: 0 8px; }
+      #runtime-models { display: block; }
+      #runtime-models dt { padding-bottom: 0; }
+      #runtime-models dd { padding-top: 1px; }
+      #settings-tabs button { font-size: 11.5px; }
+    }
+    /* File diff surface */
     #diff-dialog {
       box-sizing: border-box;
-      border-radius: 12px;
+      border-radius: 0;
       border: 1px solid light-dark(rgba(20, 21, 20, .16), rgba(196, 224, 255, .20));
       background: light-dark(
         linear-gradient(168deg, rgba(250, 249, 245, .95) 0%, rgba(239, 236, 229, .93) 100%),
@@ -5163,8 +5146,31 @@
         inset 0 0 0 1px light-dark(rgba(255, 254, 250, .40), rgba(180, 214, 255, .05)),
         0 26px 64px -16px rgba(0, 0, 0, .68);
     }
-    #codex-dialog { width: min(440px, calc(100% - 28px)); max-width: none; max-height: 85vh; overflow: auto; }
-    #codex-log { max-height: 34vh; overflow: auto; margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: 12px; }
+    .panel-disclosure { margin-top: 12px; font-size: 12px; }
+    .panel-disclosure summary { cursor: pointer; color: var(--ink-2); }
+    .panel-disclosure summary:is(:hover, :focus-visible) { color: var(--opt-frost); }
+    #codex-identifiers dd { display: flex; align-items: baseline; justify-content: space-between; gap: 9px; }
+    #codex-identifiers .quiet { flex: none; min-height: 24px; padding: 0; }
+    #codex-usage { color: var(--muted); }
+    #codex-log {
+      margin: 8px 0 0; padding: 0;
+      list-style: none;
+      font-size: 12px; line-height: 1.6;
+      white-space: pre-wrap;
+    }
+    #codex-log li { position: relative; padding: 4px 0 5px 18px; color: var(--ink-2); }
+    #codex-log li::before {
+      position: absolute; content: ""; width: 5px; height: 5px;
+      left: 1px; top: calc(4px + .8em - 3px); background: currentColor; transform: rotate(45deg);
+    }
+    #codex-log li:not(:last-child)::after {
+      position: absolute; content: ""; left: 3px; width: 1px;
+      top: calc(4px + .8em + 5px); height: calc(100% - 11px); background: var(--border-2);
+    }
+    #codex-log li[data-kind="agentMessage"] { color: var(--ink); }
+    #codex-log li[data-problem], #codex-dialog[data-outcome="failed"] #codex-failure-reason {
+      color: var(--error);
+    }
     /* Codex warm milk-pearl capsule — optical shader with a matching CSS fallback */
     .message.codex .bubble > p:not(.codex-reply),
     .codex-approval-head,
@@ -5437,28 +5443,26 @@
       text-align: center;
       margin: 0;
     }
-    #messages .message.codex.codex-notice .codex-delivery[data-delivery="sent"] {
+    #messages .message.codex.codex-notice small.codex-delivery[data-delivery="sent"] {
       display: none;
     }
-    #messages .message.codex.codex-notice .codex-delivery[data-delivery="sent"][data-outcome="completed"] {
-      position: absolute;
-      left: calc(100% + 2px);
-      top: 50%;
-      transform: translateY(-50%);
+    #messages .message.codex.codex-notice button.codex-delivery[data-delivery="sent"] {
+      flex: none;
       display: inline-flex;
       align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
       padding: 0;
       margin: 0;
       font-size: 0;
       line-height: 1;
-      pointer-events: none;
     }
-    #messages .message.codex.codex-notice .codex-delivery[data-delivery="sent"][data-outcome="completed"]::after {
+    #messages .message.codex.codex-notice button.codex-delivery[data-delivery="sent"]::after {
       content: "✓";
-      font-size: 11px;
+      font-size: 13px;
       line-height: 1.45;
-      color: var(--muted);
-      opacity: .76;
+      color: inherit;
     }
     #messages .message.codex.codex-notice .message-tools {
       display: none;
@@ -5490,17 +5494,36 @@
     }
     .codex-request legend { font-size: 11px; font-weight: 600; color: #394f56; padding: 0 2px; }
     .codex-request label { display: grid; gap: 5px; margin: 7px 0; font-size: 13px; color: #131f24; }
-    .codex-request input, .codex-request select {
+    .codex-request :is(input, select) {
       min-width: 0;
       width: 100%;
-      box-sizing: border-box;
-      padding: 6px 9px;
-      border-radius: 10px;
-      border: 1px solid rgba(20, 34, 40, .16);
+      padding: 7px 2px;
+      border: none;
+      border-bottom: 1px solid var(--opt-rim);
+      border-radius: 0;
       font: inherit;
       font-size: 12.5px;
-      color: #131f24;
-      background: rgba(248, 252, 251, .68);
+      color: inherit;
+      background: none;
+    }
+    .codex-request :is(input, select):focus-visible { border-bottom-color: var(--opt-steel); }
+    .codex-request select option { color: var(--ink); background: var(--bg-canvas); }
+    @supports (appearance: base-select) {
+      .codex-request select, .codex-request select::picker(select) { appearance: base-select; }
+      .codex-request select::picker(select) {
+        padding: 6px;
+        border: 0;
+        background: var(--opt-surface-elevated);
+        backdrop-filter: blur(20px);
+      }
+      .codex-request select option {
+        white-space: normal;
+        overflow-wrap: anywhere;
+        padding: 7px;
+        background: none;
+      }
+      .codex-request select option:is(:hover, :focus-visible) { color: var(--opt-frost); }
+      .codex-request select option:checked { color: var(--opt-steel); }
     }
     .codex-request .dialog-cancel {
       margin-top: 6px;
@@ -5510,12 +5533,6 @@
     }
     :root[data-theme="dark"] .codex-request legend { color: rgba(186, 224, 255, .84); }
     :root[data-theme="dark"] .codex-request label { color: #e8f2ff; }
-    :root[data-theme="dark"] .codex-request input,
-    :root[data-theme="dark"] .codex-request select {
-      border-color: rgba(168, 212, 255, .24);
-      color: #eef5ff;
-      background: rgba(10, 15, 28, .62);
-    }
     :root[data-theme="dark"] .codex-request .dialog-cancel {
       background: rgba(146, 196, 255, .16);
       color: #edf5ff;
@@ -5629,6 +5646,10 @@
       text-shadow: none;
     }
     .codex-delivery { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+    button.codex-delivery { padding: 2px; border: none; border-radius: 0; white-space: normal; }
+    button.codex-delivery:is(:hover, :focus-visible):not(:disabled) {
+      background: transparent; color: var(--opt-frost); text-shadow: 0 0 9px var(--opt-glow);
+    }
     .codex-delivery[data-delivery="sent"] {
       align-self: flex-end;
       margin-top: 0;
@@ -5645,9 +5666,9 @@
     .bubble:has(> .codex-failure) > .codex-delivery { grid-column: 1 / -1; }
     #codex-failure-reason { color: var(--ink); overflow-wrap: anywhere; white-space: pre-wrap; }
     #codex-log:empty { display: none; }
-    .diff-card, .codex-approval-details {
+    .diff-card {
       border: 1px solid light-dark(rgba(30, 58, 102, .18), rgba(196, 224, 255, .19));
-      border-radius: 10px;
+      border-radius: 0;
       background: light-dark(
         linear-gradient(168deg, rgba(255, 255, 255, .94) 0%, rgba(242, 247, 255, .90) 100%),
         linear-gradient(168deg, rgba(24, 34, 54, .86) 0%, rgba(12, 17, 30, .92) 48%, rgba(8, 12, 22, .95) 100%)
@@ -5667,14 +5688,15 @@
       cursor: auto;
     }
     .codex-approval-details {
-      color-scheme: dark;
-      color: #e5eaff;
       width: min(440px, calc(100vw - 16px));
       max-height: min(240px, 34dvh);
-      padding: 8px 12px;
+      padding: 13px 16px;
+      border: 0;
+      border-inline-start: 2px solid var(--opt-amber);
+      background: var(--opt-surface-elevated);
+      color: var(--ink);
       overflow: auto;
       overscroll-behavior: contain;
-      scrollbar-width: thin;
       user-select: text;
       -webkit-user-select: text;
       font-size: 12px;
@@ -5700,7 +5722,7 @@
     }
     .codex-approval-details:not(:popover-open) { pointer-events: none; }
     .codex-approval-detail-label {
-      color: rgba(176, 202, 236, .76);
+      color: var(--opt-steel);
       font-size: 10.5px;
       font-weight: 600;
       letter-spacing: .04em;
@@ -5709,11 +5731,8 @@
     .codex-approval-detail-label:first-child { margin-top: 0; }
     .codex-approval-details pre {
       margin: 0;
-      padding: 6px 9px;
-      border-radius: 7px;
-      background: rgba(6, 10, 18, .62);
-      border: 1px solid rgba(196, 224, 255, .10);
-      color: #e6eefc;
+      padding-block: 3px;
+      color: var(--ink);
       white-space: pre-wrap;
       overflow-wrap: anywhere;
       font: 11.5px/1.55 ui-monospace, Consolas, monospace;
@@ -5946,22 +5965,18 @@
       background: transparent;
       text-shadow: 0 0 11px var(--opt-glow);
     }
-    #confirm-clear, #confirm-delete-conversation, #save-profile {
-      border-radius: 3px;
-      padding: 4px 12px;
+    #confirm-clear, #confirm-delete-conversation {
+      border-radius: 0;
+      padding: 5px 0;
       font-size: 12.5px;
       font-weight: 600;
-    }
-    #confirm-clear, #confirm-delete-conversation {
       color: var(--error);
-      background: color-mix(in oklab, var(--error) 9%, transparent);
-      border: 1px solid color-mix(in oklab, var(--error) 44%, transparent);
-      box-shadow: none;
+      background: none;
+      border: 0;
     }
     #confirm-clear:hover:not(:disabled),
     #confirm-delete-conversation:hover:not(:disabled) {
-      background: color-mix(in oklab, var(--error) 17%, transparent);
-      border-color: var(--error);
+      box-shadow: inset 0 -1px currentColor;
     }
     #delete-conversation-preview { overflow-wrap: anywhere; }
     #save-profile {
@@ -7138,22 +7153,28 @@
 
     /* Image preview dialog */
     #preview-dialog {
-      max-width: min(360px, calc(100% - 28px));
-      padding: 12px;
+      max-width: min(660px, calc(100% - 28px));
+      padding: 0;
+      background: none;
+      border: 0;
+      box-shadow: none;
       text-align: center;
     }
+    #preview-dialog::backdrop { background: rgb(3 6 13 / .78); backdrop-filter: blur(13px); }
     #preview-img {
       display: block;
       margin: 0 auto;
       max-width: 100%;
-      max-height: 58dvh;
+      max-height: 70dvh;
       object-fit: contain;
-      border-radius: 12px;
     }
+    #preview-img:not([src]) { visibility: hidden; }
     #preview-caption {
-      margin: 10px 4px 2px;
+      margin: 18px 4px 2px;
+      overflow-wrap: anywhere;
+      text-wrap: balance;
       font-size: 12px;
-      color: var(--muted);
+      color: #e0edf6;
     }
     @media (prefers-reduced-motion: reduce) {
       :is(.conversation-panel, .sticker-sheet, .action-popover, dialog, #quote-preview, #attachment-list, #selection-bar, #drawer), dialog::backdrop,
@@ -7176,14 +7197,19 @@
         -webkit-backdrop-filter: none;
         box-shadow: none;
       }
-      .conversation-row {
-        backdrop-filter: none;
-        -webkit-backdrop-filter: none;
-        box-shadow: none;
+      #plus-menu, #message-menu, #more-menu, #composer-options, #project-menu {
+        background: Canvas;
+        border: 1px solid CanvasText;
+        clip-path: none;
+        border-radius: 0;
       }
-      .conversation-card::before,
-      .conversation-card::after {
-        display: none;
+      #more-menu::before, #message-menu::before, .message-commands::before, .conv-avatar::before, .picker-surface { display: none; }
+      #drawer .sticker-del-badge {
+        forced-color-adjust: none;
+        background-color: Highlight;
+        color: HighlightText;
+        outline-color: Highlight;
+        filter: none;
       }
       .search-island {
         background: Canvas;
@@ -7226,10 +7252,12 @@
       .quiet[aria-expanded="true"],
       .glass-icon:not(.message-tools .glass-icon)[aria-pressed="true"],
       .glass-icon:not(.message-tools .glass-icon)[aria-expanded="true"],
-      .sheet-tab[data-active="true"],
-      .sheet-import-toggle[aria-expanded="true"],
-      .sheet-manage-toggle[aria-pressed="true"],
+      .sheet-tab[aria-selected="true"],
+      .sheet-tool[aria-expanded="true"],
+      .sheet-tool[aria-pressed="true"],
       #language-choices button[aria-pressed="true"],
+      #settings-tabs button[aria-selected="true"],
+      .workflow-choices input:checked,
       #composer-options > button[aria-selected="true"] {
         background: Highlight;
         color: HighlightText;
@@ -7338,6 +7366,20 @@
     <symbol id="context-icon-plugin" viewBox="0 -960 960 960" fill="currentColor" stroke="none">
       <path d="M208.85-197.69H713.46q3.85,0 6.35-2.69t2.5-6.54V-383.23l36.92-15.85q18.31-6.85 29.54-23.54T800-461.15q0-21.62-11.23-38.42t-29.54-24.04l-36.92-15.23V-715.38q0-4.23-2.5-6.73t-6.35-2.5H534.92l-7.31-51.08q-3.77-25.85-22.38-43.92t-44.08-18.08q-26.08,0-44.69,18.08t-22.38,43.92l-7.31,51.08H208.46q-3.46,0-5.96,2.5t-2.5,6.73V-624q51.77,17.15 84.15,62.04t32.38,100.81q0,57.31-32.19,102.19T200-297.69v90.77q0,3.85 2.5,6.54t6.35,2.69Zm0,60q-29,0-48.92-20.12T140-206.92V-347q48-1.54 82.27-33.58t34.27-80.58q0-45.62-34.46-78.12T140-575.69V-715.38q0-28.77 20.04-49t48.42-20.23H334.69q6.62-47.92 42.15-80.5t84.31-32.58q48.15,0 83.69,32.58t42.77,80.5H713.46q28.38,0 48.61,20.23t20.23,49v136.69q34.85,14.15 56.27,46.23T860-461.15q0,39.08-21.42,70.96t-56.27,46.58v136.69q0,29-20.23,49.11t-48.61,20.12H208.85ZM500-461.15Z"/>
     </symbol>
+    <symbol id="context-icon-reaction" viewBox="0 0 24 24">
+      <circle cx="10" cy="12" r="7"/><path d="M7 13.5c1.5 2 4.5 2 6 0M7.5 10h.01m5 0h.01M19 4v6m-3-3h6"/>
+    </symbol>
+    <symbol id="context-icon-reply" viewBox="0 0 24 24"><path d="m10 5-6 6 6 6M4 11h8a7 7 0 0 1 7 7v1"/></symbol>
+    <symbol id="context-icon-copy" viewBox="0 0 24 24">
+      <rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/>
+    </symbol>
+    <symbol id="context-icon-favorite" viewBox="0 0 24 24"><path d="M6 4h12v16l-6-4-6 4Z"/></symbol>
+    <symbol id="context-icon-gallery" viewBox="0 0 24 24">
+      <path d="M3 3h7v7H3zM3 14h7v7H3zm11 0h7v7h-7z"/>
+      <path d="m17.5 1.8 4.7 4.7-4.7 4.7-4.7-4.7z" fill="currentColor" stroke="none"/>
+    </symbol>
+    <symbol id="context-icon-remove" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+    <symbol id="context-icon-search" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
     <symbol id="context-icon-file" viewBox="0 0 24 24"><path d="M6 3h8l4 4v14H6zM14 3v5h4M9 12h6m-6 4h6"/></symbol>
     <symbol id="context-icon-project" viewBox="0 0 24 24"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 7V4h8v3M3 12h18m-9 0v2"/></symbol>
     <symbol id="context-icon-actions" viewBox="0 0 24 24" stroke-width="1.5">
@@ -7402,9 +7444,14 @@
   </header>
 
   <div class="action-popover" id="more-menu" popover="auto" role="group" aria-label="更多操作" data-i18n-aria-label="header.more">
-    <button id="edit-profile" type="button" aria-haspopup="dialog" data-i18n="menu.editProfile" disabled>编辑资料</button>
-    <button id="open-settings" type="button" aria-haspopup="dialog" data-i18n="menu.settings" disabled>插件设置</button>
-    <button class="danger-action" id="clear" type="button" aria-haspopup="dialog" data-i18n="menu.clear" disabled>清空记录</button>
+    <div class="more-actions">
+      <button id="edit-profile" type="button" aria-haspopup="dialog" disabled>
+        <img alt="" id="menu-avatar">
+        <span><strong id="menu-partner"></strong><small data-i18n="menu.editProfile">编辑资料</small></span>
+      </button>
+      <button id="open-settings" type="button" aria-haspopup="dialog" data-i18n="menu.settings" disabled>插件设置</button>
+      <button class="danger-action" id="clear" type="button" aria-haspopup="dialog" data-i18n="menu.clear" disabled>清空记录</button>
+    </div>
   </div>
 
   <section class="conversation-panel" id="conversation-panel" aria-label="最近会话" data-i18n-aria-label="conversations.aria" hidden>
@@ -7522,89 +7569,88 @@
   </div>
 
   <footer>
-    <section class="sticker-sheet" id="sticker-sheet" aria-label="表情包预览" data-i18n-aria-label="stickers.sheetAria" hidden>
+    <section class="sticker-sheet" id="sticker-sheet" aria-label="表情包" data-i18n-aria-label="stickers.gridAria" hidden>
+      <div class="picker-surface" aria-hidden="true"></div>
       <div class="sheet-head">
-        <div class="sheet-tabs-wrap" id="sheet-tabs-wrap">
-          <button class="sheet-tab-arrow is-prev" id="sheet-tabs-prev" type="button" aria-label="Previous" hidden>
-            <svg viewBox="0 0 18 18" aria-hidden="true">
-              <path class="sheet-arrow-back" d="M4.2 9 L11.2 4.3 L9.3 9 L11.2 13.7 Z" fill="currentColor"/>
-              <path class="sheet-arrow-front" d="M4.2 9 L11.2 4.3 L9.3 9 L11.2 13.7 Z" fill="currentColor"/>
-            </svg>
-          </button>
-          <div class="sheet-tabs" id="sheet-tabs" role="tablist" aria-label="表情系列" data-i18n-aria-label="stickers.tabsAria"></div>
-          <button class="sheet-tab-arrow is-next" id="sheet-tabs-next" type="button" aria-label="Next" hidden>
-            <svg viewBox="0 0 18 18" aria-hidden="true">
-              <path class="sheet-arrow-back" d="M13.8 9 L6.8 4.3 L8.7 9 L6.8 13.7 Z" fill="currentColor"/>
-              <path class="sheet-arrow-front" d="M13.8 9 L6.8 4.3 L8.7 9 L6.8 13.7 Z" fill="currentColor"/>
-            </svg>
-          </button>
-        </div>
-        <div class="sheet-head-actions">
-          <button class="sheet-tab sheet-import-toggle" id="sheet-import-toggle" type="button" aria-controls="sheet-import" aria-expanded="false" data-i18n="stickers.importBtn">导入</button>
-          <button class="sheet-tab sheet-manage-toggle" id="sheet-manage-toggle" type="button" aria-pressed="false" data-i18n="stickers.manageBtn">管理</button>
-          <button class="sheet-close" id="sheet-close" type="button" aria-label="收起表情面板" data-i18n-aria-label="stickers.closeBtn">
-            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
-          </button>
-        </div>
-      </div>
-      <div class="search-field sheet-search-wrap">
-        <svg class="search-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input class="panel-search" id="sheet-search" type="search" aria-label="搜索表情包" placeholder="搜索关键词、别名或标签" data-i18n-aria-label="stickers.searchAria" data-i18n-placeholder="stickers.searchPlaceholder" aria-controls="drawer">
-      </div>
-      <div class="sheet-toast" id="sheet-toast" role="status" hidden>
-        <span id="sheet-toast-text"></span>
-        <button class="sheet-toast-close" id="sheet-toast-close" type="button" aria-label="关闭提示" data-i18n-aria-label="stickers.closeToastAria">×</button>
+        <label class="search-field sheet-search-wrap">
+          <svg class="search-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="panel-search" id="sheet-search" type="search" aria-label="搜索表情包" placeholder="搜索表情" data-i18n-aria-label="stickers.searchAria" data-i18n-placeholder="stickers.searchShort" aria-controls="drawer">
+        </label>
+        <span id="sheet-title" hidden></span>
+        <button class="sheet-tool" id="sheet-import-toggle" type="button" aria-controls="sheet-import" aria-expanded="false">
+          <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3m-5 5 5-5 5 5M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"/></svg>
+          <span data-i18n="stickers.importBtn">导入</span>
+        </button>
+        <button class="sheet-tool" id="sheet-manage-toggle" type="button" aria-pressed="false" aria-controls="sheet-manage-bar drawer">
+          <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/></svg>
+          <span data-i18n="stickers.manageBtn">管理</span>
+        </button>
+        <button class="sheet-close" id="sheet-close" type="button" aria-label="收起表情面板" data-i18n-aria-label="stickers.closeBtn">
+          <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 9 7 7 7-7"/></svg>
+        </button>
       </div>
       <fieldset class="sheet-import" id="sheet-import" aria-label="导入表情" data-i18n-aria-label="stickers.importAria" hidden>
+        <label><span data-i18n="stickers.collectionLabel">分类</span><input id="sheet-import-collection" list="sheet-import-collections" maxlength="80" data-i18n-placeholder="stickers.importCollectionPlaceholder"></label>
+        <label><span data-i18n="stickers.tagsLabel">标签</span><input id="sheet-import-tags" maxlength="400" data-i18n-placeholder="stickers.importTagsPlaceholder"></label>
         <div class="sheet-import-actions">
-          <button id="sheet-import-images" type="button" title="未填分类时自动进入「未分类」" data-i18n="stickers.importImages" data-i18n-title="stickers.importImagesTitle">导入图片</button>
-          <button id="sheet-import-folder" type="button" title="自动按文件夹名建分类，整包图库按原分类合并" data-i18n="stickers.importFolder" data-i18n-title="stickers.importFolderTitle">导入文件夹</button>
+          <button id="sheet-import-images" type="button">
+            <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h15v14M3 7h14v14H3zm0 11 5-5 3.5 4 2-2L17 19"/><circle cx="13" cy="11" r="1.25"/></svg>
+            <span data-i18n="stickers.importImages">导入图片</span>
+            <small data-i18n="stickers.importImagesTitle">未填分类时自动进入「未分类」</small>
+          </button>
+          <button id="sheet-import-folder" type="button">
+            <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-folder"/></svg>
+            <span data-i18n="stickers.importFolder">导入文件夹</span>
+            <small data-i18n="stickers.importFolderTitle">自动按文件夹名建分类，整包图库按原分类合并</small>
+          </button>
         </div>
-        <div class="sheet-import-fields">
-          <label><span data-i18n="stickers.collectionLabel">分类</span> <input id="sheet-import-collection" list="sheet-import-collections" maxlength="80" placeholder="留空：图片进未分类 / 文件夹按目录名" data-i18n-placeholder="stickers.importCollectionPlaceholder"></label>
-          <label><span data-i18n="stickers.tagsLabel">标签</span> <input id="sheet-import-tags" maxlength="400" placeholder="选填，逗号分隔" data-i18n-placeholder="stickers.importTagsPlaceholder"></label>
-        </div>
-        <datalist id="sheet-import-collections"></datalist>
-        <p class="sheet-import-status" id="sheet-import-status" role="status" hidden></p>
       </fieldset>
-      <div class="sheet-manage-bar" id="sheet-manage-bar" hidden>
-        <span id="sheet-manage-info" data-i18n="stickers.manageInfo">点击表情可重新标注或改分类</span>
-        <div class="sheet-manage-actions">
-          <button id="sheet-delete-collection" class="is-danger" type="button" data-i18n="stickers.deleteCollection" hidden>删除整套</button>
-          <button id="sheet-delete-collection-confirm" class="is-danger" type="button" data-i18n="stickers.deleteCollectionConfirm" hidden>确认删除整套</button>
-          <button id="sheet-delete-collection-cancel" type="button" data-i18n="stickers.cancel" hidden>取消</button>
-        </div>
-      </div>
-      <div class="sheet-editor" id="sheet-editor" hidden>
-        <label><span data-i18n="stickers.descLabel">描述</span> <input id="sheet-edit-desc" maxlength="2000" placeholder="这张表情的图意或常用语境" data-i18n-placeholder="stickers.editDescPlaceholder"></label>
-        <div class="sheet-editor-row">
-          <label><span data-i18n="stickers.collectionLabel">分类</span> <input id="sheet-edit-collection" list="sheet-import-collections" maxlength="80" placeholder="选择已有或输入新分类" data-i18n-placeholder="stickers.editCollectionPlaceholder"></label>
-          <label><span data-i18n="stickers.tagsLabel">标签</span> <input id="sheet-edit-tags" maxlength="400" placeholder="逗号分隔" data-i18n-placeholder="stickers.editTagsPlaceholder"></label>
-        </div>
+      <datalist id="sheet-import-collections"></datalist>
+      <fieldset class="sheet-editor" id="sheet-editor" aria-labelledby="sheet-title" hidden>
+        <div id="sheet-edit-preview"></div>
+        <label><span data-i18n="stickers.descLabel">描述</span><textarea id="sheet-edit-desc" rows="2" maxlength="2000" data-i18n-placeholder="stickers.editDescPlaceholder"></textarea></label>
+        <label><span data-i18n="stickers.collectionLabel">分类</span><input id="sheet-edit-collection" list="sheet-import-collections" maxlength="80" data-i18n-placeholder="stickers.editCollectionPlaceholder"></label>
+        <label><span data-i18n="stickers.tagsLabel">标签</span><input id="sheet-edit-tags" maxlength="400" data-i18n-placeholder="stickers.editTagsPlaceholder"></label>
         <div class="sheet-editor-actions">
-          <button id="sheet-edit-delete" class="is-danger" type="button" data-i18n="stickers.deleteOne">删除这张</button>
+          <button id="sheet-edit-delete" class="is-danger" type="button" aria-controls="sheet-manage-bar" data-i18n="stickers.deleteOne">删除这张</button>
           <button id="sheet-edit-cancel" type="button" data-i18n="stickers.cancel">取消</button>
           <button id="sheet-edit-save" type="button" data-i18n="stickers.save">保存</button>
         </div>
+      </fieldset>
+      <div class="sheet-library">
+        <div class="sheet-tabs" id="sheet-tabs" role="tablist" aria-orientation="horizontal" aria-label="表情系列" data-i18n-aria-label="stickers.tabsAria"></div>
+        <div class="sheet-page" id="sheet-page" role="tabpanel">
+          <fieldset class="drawer-grid" id="drawer" aria-label="表情包" data-i18n-aria-label="stickers.gridAria"></fieldset>
+        </div>
       </div>
-      <fieldset class="drawer-grid" id="drawer" aria-label="表情包" data-i18n-aria-label="stickers.gridAria"></fieldset>
-      <div class="sheet-caption">
-        <span class="sheet-caption-text" id="sheet-caption" data-i18n="stickers.captionDefault">悬停预览图意，点击发送</span>
-        <span class="sheet-caption-col" id="sheet-collection"></span>
+      <div class="sheet-foot">
+        <div class="sheet-toast" id="sheet-toast" role="status" hidden>
+          <span id="sheet-toast-text"></span>
+          <button class="sheet-toast-close" id="sheet-toast-close" type="button" aria-label="关闭提示" data-i18n-aria-label="stickers.closeToastAria">×</button>
+        </div>
+        <div class="sheet-caption">
+          <span id="sheet-caption"></span>
+          <span id="sheet-collection"></span>
+        </div>
+        <div class="sheet-manage-bar" id="sheet-manage-bar" hidden>
+          <span id="sheet-manage-info"></span>
+          <button id="sheet-delete-collection" class="is-danger" type="button" data-i18n="stickers.deleteCollection" hidden>删除整套</button>
+          <button id="sheet-delete-confirm" class="is-danger" type="button" aria-describedby="sheet-manage-info" hidden></button>
+          <button id="sheet-delete-cancel" type="button" aria-describedby="sheet-manage-info" data-i18n="stickers.cancel" hidden>取消</button>
+        </div>
       </div>
     </section>
-
-    <div id="selection-bar" role="group" aria-label="批量消息操作" data-i18n-aria-label="selection.barAria" hidden>
-      <span id="selection-count" role="status">已选 0 条</span>
-      <button id="selection-all" type="button" data-i18n="selection.selectAll">全选</button>
-      <button id="selection-copy" type="button" data-i18n="selection.copy">合并复制</button>
-      <button id="selection-export" type="button" data-i18n="selection.export">导出 Markdown</button>
-      <button id="selection-favorite" type="button" data-i18n="selection.favorite">收藏</button>
-      <button id="selection-recall" class="danger-action" type="button" data-i18n="selection.recall" hidden disabled>撤回</button>
-      <button id="selection-cancel" type="button" data-i18n="selection.cancel">取消</button>
-    </div>
     <div class="composer-card" id="composer-card">
       <canvas class="composer-fluid" aria-hidden="true" hidden></canvas>
+      <div id="selection-bar" role="group" aria-label="批量消息操作" data-i18n-aria-label="selection.barAria" hidden>
+        <span id="selection-count" role="status">已选 0 条</span>
+        <button id="selection-all" type="button" data-i18n="selection.selectAll">全选</button>
+        <button id="selection-copy" type="button" data-i18n="selection.copy">合并复制</button>
+        <button id="selection-export" type="button" data-i18n="selection.export">导出 Markdown</button>
+        <button id="selection-favorite" type="button" data-i18n="selection.favorite">收藏</button>
+        <button id="selection-recall" class="danger-action" type="button" data-i18n="selection.recall" hidden disabled>撤回</button>
+        <button id="selection-cancel" type="button" data-i18n="selection.cancel">取消</button>
+      </div>
       <div class="reply-preview" id="quote-preview" hidden inert>
         <div class="reply-summary"><span data-i18n="composer.quotePrefix">回复 </span><strong id="quote-author"></strong>: <span id="quote-snippet"></span></div>
         <button id="cancel-quote" type="button" aria-label="取消回复" title="取消回复" data-i18n-aria-label="composer.cancelQuote" data-i18n-title="composer.cancelQuote"></button>
@@ -7641,48 +7687,68 @@
   </footer>
 
   <div class="action-popover" id="plus-menu" popover="auto" role="group" aria-labelledby="plus-menu-heading">
-    <p class="context-menu-heading" id="plus-menu-heading" data-i18n="plus.heading">添加到上下文</p>
-    <button id="attach-file" type="button">
-      <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-attachment"/></svg><span data-i18n="plus.attachFile">文件列表</span>
-    </button>
-    <button id="reference-file" type="button">
-      <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-file"/></svg><span data-i18n="plus.referenceFile">引用文件…</span>
-    </button>
-    <button id="reference-folder" type="button">
-      <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-folder"/></svg><span data-i18n="plus.referenceFolder">文件夹</span>
-    </button>
-    <button id="reference-project" type="button" aria-controls="project-menu">
-      <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-project"/></svg><span data-i18n="plus.referenceProject">引用项目…</span>
-    </button>
-    <button id="mention-context" type="button" aria-controls="composer-options">
-      <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-mention"/></svg><span data-i18n="plus.mention">提及</span>
-    </button>
-    <button id="slash-operations" type="button" aria-controls="composer-options">
-      <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-actions"/></svg><span data-i18n="plus.actions">操作</span>
-    </button>
-    <button id="browser-context" type="button">
-      <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-chrome_product"/></svg><span data-i18n="plus.browser">浏览器</span>
-    </button>
-    <button id="drive-context" type="button" aria-controls="composer-options">
-      <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-drive"/></svg><span data-i18n="plus.drive">Drive</span>
-    </button>
+    <div class="picker-surface" aria-hidden="true"></div>
+    <p class="sr-only" id="plus-menu-heading" data-i18n="plus.heading">添加到上下文</p>
+    <div class="context-actions">
+      <button id="attach-file" class="context-source" type="button">
+        <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-attachment"/></svg><span data-i18n="plus.attachFile">添加附件</span>
+      </button>
+      <button id="reference-file" class="context-source" type="button">
+        <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-file"/></svg><span data-i18n="plus.referenceFile">引用文件</span>
+      </button>
+      <button id="reference-folder" class="context-source" type="button">
+        <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-folder"/></svg><span data-i18n="plus.referenceFolder">文件夹</span>
+      </button>
+      <button id="reference-project" class="context-source" type="button" aria-controls="project-menu">
+        <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-project"/></svg><span data-i18n="plus.referenceProject">引用项目</span>
+      </button>
+      <button id="mention-context" type="button" aria-controls="composer-options">
+        <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-mention"/></svg><span data-i18n="plus.mention">提及</span>
+      </button>
+      <button id="slash-operations" type="button" aria-controls="composer-options">
+        <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-actions"/></svg><span data-i18n="plus.actions">操作</span>
+      </button>
+      <button id="browser-context" type="button">
+        <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-chrome_product"/></svg><span data-i18n="plus.browser">浏览器</span>
+      </button>
+      <button id="drive-context" type="button" aria-controls="composer-options">
+        <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-drive"/></svg><span data-i18n="plus.drive">Drive</span>
+      </button>
+    </div>
   </div>
 
   <div class="action-popover" id="project-menu" popover="auto" role="group" aria-label="选择 Codex 项目目录" data-i18n-aria-label="plus.projectsAria" tabindex="-1"></div>
   <div class="action-popover" id="composer-options" popover="auto" role="listbox"></div>
 
   <div class="action-popover" id="message-menu" popover="auto" role="group" aria-label="消息操作" data-i18n-aria-label="msgMenu.aria">
-    <button class="reaction-category" id="reaction-feedback-btn" type="button" aria-controls="reaction-drawer" aria-expanded="false" data-i18n="msgMenu.feedback" hidden>反馈</button>
-    <div class="quick-stickers" id="quick-stickers" role="group" aria-label="用表情回应" data-i18n-aria-label="msgMenu.quickStickersAria" hidden></div>
-    <button class="reaction-category" id="reaction-more-btn" type="button" aria-controls="reaction-drawer" aria-expanded="false" data-i18n="msgMenu.allStickers" hidden>全部表情</button>
-    <div class="search-field reaction-search-wrap">
-      <svg class="search-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input class="panel-search" id="reaction-search" type="search" aria-label="搜索回应表情" placeholder="搜索关键词、别名或标签" data-i18n-aria-label="msgMenu.searchAria" data-i18n-placeholder="stickers.searchPlaceholder" aria-controls="reaction-drawer" hidden>
+    <div class="message-options">
+      <button class="reaction-category" id="reaction-feedback-btn" type="button" aria-controls="reaction-drawer" aria-expanded="false" data-i18n="msgMenu.feedback" hidden>反馈</button>
+      <div class="quick-stickers" id="quick-stickers" role="group" aria-label="用表情回应" data-i18n-aria-label="msgMenu.quickStickersAria" hidden></div>
+      <button class="reaction-category" id="reaction-more-btn" type="button" aria-controls="reaction-drawer" aria-expanded="false" data-i18n="msgMenu.allStickers" hidden>全部表情</button>
+      <div id="reaction-panel" inert>
+        <div class="search-field reaction-search-wrap">
+          <svg class="search-field-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="panel-search" id="reaction-search" type="search" aria-label="搜索回应表情" placeholder="搜索关键词、别名或标签" data-i18n-aria-label="msgMenu.searchAria" data-i18n-placeholder="stickers.searchPlaceholder" aria-controls="reaction-drawer">
+        </div>
+        <div id="reaction-drawer" role="group" aria-label="全部表情"></div>
+      </div>
+      <div class="message-commands">
+        <button id="reply-message" type="button">
+          <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-reply"/></svg>
+          <span data-i18n="msgMenu.reply">回复</span>
+        </button>
+        <button id="copy-message" type="button" aria-live="polite">
+          <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true">
+            <use href="#context-icon-copy"/><path d="m4 12 5 5L20 6"/>
+          </svg>
+          <span data-i18n="msgMenu.copy">复制内容</span>
+        </button>
+        <button id="favorite-message" type="button">
+          <svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#context-icon-favorite"/></svg>
+          <span data-i18n="msgMenu.favorite">收藏</span>
+        </button>
+      </div>
     </div>
-    <div id="reaction-drawer" role="group" aria-label="全部表情" hidden></div>
-    <button id="reply-message" type="button" data-i18n="msgMenu.reply">回复</button>
-    <button id="copy-message" type="button" aria-live="polite" data-i18n="msgMenu.copy">复制内容</button>
-    <button id="favorite-message" type="button" data-i18n="msgMenu.favorite">收藏</button>
   </div>
 
   <dialog id="child-thread" aria-labelledby="child-thread-title">
@@ -7704,12 +7770,26 @@
     </div>
   </dialog>
   <dialog id="codex-dialog" aria-labelledby="codex-title">
-    <h2 id="codex-title" data-i18n="codex.title">任务详情</h2>
-    <p id="codex-failure-reason" hidden></p>
-    <div id="codex-log" role="log" aria-label="执行记录" data-i18n-aria-label="codex.logAria"></div>
-    <p id="codex-error" role="alert" hidden></p>
-    <div class="dialog-buttons">
-      <button class="dialog-cancel" id="close-codex" type="button" data-i18n="codex.close">关闭</button>
+    <div class="settings-head">
+      <h2 id="codex-title" data-i18n="codex.title">任务详情</h2>
+      <button id="close-codex" class="settings-close" type="button" data-i18n-aria-label="codex.close" aria-label="关闭" autofocus>
+        <span class="settings-close-bar is-a" aria-hidden="true"></span>
+        <span class="settings-close-bar is-b" aria-hidden="true"></span>
+      </button>
+    </div>
+    <div class="panel-content">
+      <p id="codex-failure-reason" hidden></p>
+      <details class="panel-disclosure" id="codex-identifiers">
+        <summary data-i18n="codex.identifiers">任务与线程编号</summary>
+        <dl class="diagnostic-values"></dl>
+      </details>
+      <div class="section-caption"><span data-i18n="codex.logAria">执行记录</span>
+        <span id="codex-usage"></span>
+      </div>
+      <ol id="codex-log" role="log" aria-label="执行记录" data-i18n-aria-label="codex.logAria"></ol>
+      <p id="codex-log-state" role="status"></p>
+      <p id="codex-error" role="alert" hidden></p>
+      <button class="quiet" id="codex-retry" type="button" data-i18n="codex.reloadLog" hidden>重新读取记录</button>
     </div>
   </dialog>
   <dialog id="diff-dialog" aria-labelledby="diff-title">
@@ -7731,86 +7811,106 @@
         <span class="settings-close-bar is-b" aria-hidden="true"></span>
       </button>
     </div>
-    <div id="language-option">
-      <span data-i18n="settings.language">界面语言</span>
-      <div id="language-choices" role="radiogroup" aria-label="界面语言" data-i18n-aria-label="settings.language">
-        <button id="lang-auto" type="button" data-language="auto" aria-pressed="true" data-i18n="settings.langAuto">跟随系统</button>
-        <button id="lang-zh" type="button" data-language="zh-CN" aria-pressed="false" data-i18n="settings.langZh">简体中文</button>
-        <button id="lang-en" type="button" data-language="en" aria-pressed="false" data-i18n="settings.langEn">English</button>
+    <div id="settings-tabs" role="tablist" aria-labelledby="settings-title">
+      <button type="button" role="tab" id="tab-general" aria-controls="general-settings" aria-selected="true" data-i18n="settings.general">常规</button>
+      <button type="button" role="tab" id="tab-workflow" aria-controls="workflow-settings" aria-selected="false" tabindex="-1" data-i18n="settings.workflow">协作工作流</button>
+      <button type="button" role="tab" id="tab-runtime" aria-controls="runtime-settings" aria-selected="false" tabindex="-1" data-i18n="settings.runtime">运行环境</button>
+    </div>
+    <section class="panel-content" id="general-settings" role="tabpanel" aria-labelledby="tab-general">
+      <div id="language-option">
+        <span data-i18n="settings.language">界面语言</span>
+        <div id="language-choices" role="group" aria-label="界面语言" data-i18n-aria-label="settings.language">
+          <button id="lang-auto" type="button" data-language="auto" aria-pressed="true" data-i18n="settings.langAuto">跟随系统</button>
+          <button id="lang-zh" type="button" data-language="zh-CN" aria-pressed="false" data-i18n="settings.langZh">简体中文</button>
+          <button id="lang-en" type="button" data-language="en" aria-pressed="false" data-i18n="settings.langEn">English</button>
+        </div>
       </div>
-    </div>
-    <div id="voice-option">
-      <span data-i18n="settings.voiceLabel">搭档语音播报</span>
-      <button id="voice" type="button" role="switch" aria-label="搭档语音播报" aria-pressed="true" title="关闭语音播报" data-i18n-title="header.voiceDisable" disabled></button>
-    </div>
-    <label id="sender-option" for="sender-enabled"><span data-i18n="settings.senderLabel">跨会话发送与任务回执</span>
-      <input id="sender-enabled" type="checkbox" role="switch" aria-describedby="sender-description" disabled>
-    </label>
+      <div id="voice-option">
+        <span data-i18n="settings.voiceLabel">搭档语音播报</span>
+        <button id="voice" type="button" aria-label="搭档语音播报" aria-pressed="true" title="关闭语音播报" data-i18n-title="header.voiceDisable" disabled></button>
+      </div>
+      <label id="sender-option" for="sender-enabled"><span data-i18n="settings.senderLabel">跨会话发送与任务回执</span>
+        <input id="sender-enabled" type="checkbox" role="switch" aria-describedby="sender-description sender-status" disabled>
+      </label>
       <p id="sender-description" data-i18n="settings.senderDesc">把消息发给选中的反重力会话，提交斜杠命令，并把 Codex 任务结果送回派单会话。</p>
-    <p id="sender-status" role="status"></p>
-    <p id="sender-error" class="error" role="alert" hidden></p>
-    <details id="workflow-settings">
-      <summary data-i18n="settings.workflow">协作工作流</summary>
+      <p id="sender-status" class="signal-status" role="status"></p>
+      <p id="sender-logs" hidden><span data-i18n="settings.senderLogs">持续离线时，请查看日志</span><br><code></code></p>
+      <p id="sender-error" class="error" role="alert" hidden></p>
+    </section>
+    <form class="panel-content" id="workflow-settings" role="tabpanel" aria-labelledby="tab-workflow" hidden>
       <fieldset id="workflow-settings-fields" disabled>
-        <label class="workflow-option" for="workflow-reply-target">
-          <span data-i18n="settings.replyTarget">默认回复位置</span>
-          <select id="workflow-reply-target">
-            <option value="sidebar" data-i18n="settings.replySidebar">聊天侧栏</option>
-            <option value="host" data-i18n="settings.replyHost">反重力主窗</option>
-          </select>
-        </label>
-        <label class="workflow-option" for="workflow-reviewer">
-          <span data-i18n="settings.reviewer">新任务审批人</span>
-          <select id="workflow-reviewer">
-            <option value="assistant" data-i18n="settings.reviewAssistant">反重力助手</option>
-            <option value="user" data-i18n="settings.reviewUser">用户本人</option>
-          </select>
-        </label>
-        <label class="workflow-option" for="workflow-context-limit">
-          <span data-i18n="settings.contextLimit">上下文提醒 (token)</span>
-          <input id="workflow-context-limit" type="number" min="0" max="10000000" step="1000" value="200000">
-        </label>
-        <p data-i18n="settings.contextLimitHint">0 表示关闭；这是自定义提醒阈值，不代表计价规则。</p>
-        <label for="workflow-instruction" data-i18n="settings.workflowInstruction">协作指令</label>
-        <textarea id="workflow-instruction" maxlength="20000" rows="8" spellcheck="false"></textarea>
-        <p data-i18n="settings.workflowHint">设置分工、派单、模型选择、验收与反馈规则。保存后下一次 Agent 调用生效，不改变已运行任务或授权。</p>
-        <div class="workflow-actions">
+        <div id="workflow-options">
+          <div class="workflow-option" role="group" aria-labelledby="workflow-reply-label">
+            <span id="workflow-reply-label" data-i18n="settings.replyTarget">默认回复位置</span>
+            <div class="workflow-choices">
+              <label><input type="radio" name="reply_target" value="sidebar"><span data-i18n="settings.replySidebar">聊天侧栏</span></label>
+              <label><input type="radio" name="reply_target" value="host"><span data-i18n="settings.replyHost">反重力主窗</span></label>
+            </div>
+          </div>
+          <div class="workflow-option" role="group" aria-labelledby="workflow-reviewer-label">
+            <span id="workflow-reviewer-label" data-i18n="settings.reviewer">新任务审批人</span>
+            <div class="workflow-choices">
+              <label><input type="radio" name="reviewer" value="assistant"><span data-i18n="settings.reviewAssistant">反重力助手</span></label>
+              <label><input type="radio" name="reviewer" value="user"><span data-i18n="settings.reviewUser">用户本人</span></label>
+            </div>
+          </div>
+          <label class="workflow-option" for="workflow-context-limit">
+            <span data-i18n="settings.contextLimit">上下文提醒 (token)</span>
+            <input id="workflow-context-limit" type="number" min="0" max="10000000" step="1" value="200000" aria-describedby="workflow-limit-hint">
+          </label>
+          <p id="workflow-limit-hint" data-i18n="settings.contextLimitHint">0 表示关闭，仅用于提醒。</p>
+        </div>
+        <div class="section-caption">
+          <label for="workflow-instruction" data-i18n="settings.workflowInstruction">协作指令</label>
+          <button type="button" class="quiet" id="workflow-expand" aria-expanded="false" aria-controls="workflow-instruction" data-i18n="settings.expand">展开编辑</button>
+        </div>
+        <textarea id="workflow-instruction" maxlength="20000" rows="9" spellcheck="false" aria-describedby="workflow-hint"></textarea>
+        <p id="workflow-hint" data-i18n="settings.workflowHint">保存后下一次 Agent 调用生效，不改变已运行任务或授权。</p>
+        <div class="panel-actions">
           <button class="quiet" id="workflow-restore" type="button" data-i18n="settings.restoreWorkflow">恢复预设</button>
-          <button id="workflow-save" type="button" data-i18n="settings.saveWorkflow">保存工作流</button>
+          <button class="quiet" id="workflow-undo" type="reset" data-i18n="settings.undo" disabled>撤销修改</button>
+          <button class="panel-commit" id="workflow-save" type="submit" data-i18n="settings.saveWorkflow" disabled>保存工作流</button>
         </div>
       </fieldset>
       <p id="workflow-status" role="status"></p>
-    </details>
-    <details id="runtime-settings">
-      <summary data-i18n="settings.runtime">运行环境</summary>
+    </form>
+    <section class="panel-content" id="runtime-settings" role="tabpanel" aria-labelledby="tab-runtime" hidden>
       <fieldset id="runtime-settings-fields" disabled>
-        <dl id="runtime-info">
-          <dt data-i18n="settings.pluginVersion">插件版本</dt><dd id="runtime-version"></dd>
-          <dt>Python</dt><dd id="runtime-python"></dd>
-          <dt data-i18n="settings.dataDirectory">数据目录</dt><dd id="runtime-data-dir"></dd>
-          <dt data-i18n="settings.dependencies">依赖</dt><dd id="runtime-dependencies"></dd>
+        <label for="runtime-codex-exe" data-i18n="settings.codexExecutable">Codex 可执行文件</label>
+        <input id="runtime-codex-exe" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="settings.codexAuto" placeholder="留空自动检测" aria-describedby="runtime-codex-detected">
+        <p id="runtime-codex-detected"></p>
+        <div class="panel-actions">
+          <button class="quiet" id="runtime-refresh" type="button" data-i18n="settings.runtimeRefresh">检查连接</button>
+          <button class="panel-commit" id="runtime-save" type="button" data-i18n="settings.runtimeSave" disabled>保存路径</button>
+        </div>
+        <p id="runtime-status" role="status"></p>
+        <p id="runtime-busy-warning" data-i18n="settings.runtimeUpdateWarning" hidden>当前仍有任务运行，不要重启或更新服务。</p>
+        <p id="runtime-codex-probe" class="signal-status" role="status"></p>
+        <div id="runtime-login" hidden>
+          <pre id="runtime-login-command"></pre>
+          <button class="quiet" data-copy="runtime-login-command" type="button" data-i18n="settings.copySetup">复制命令</button>
+        </div>
+        <dl id="runtime-models"></dl>
+        <div class="section-caption" data-i18n="settings.service">当前服务</div>
+        <dl class="diagnostic-values" id="runtime-info">
           <dt data-i18n="settings.activeTasks">本服务活动任务</dt><dd id="runtime-tasks"></dd>
           <dt data-i18n="settings.senderProcess">后台投递</dt><dd id="runtime-sender"></dd>
+          <dt data-i18n="settings.pluginVersion">插件版本</dt><dd id="runtime-version"></dd>
+          <dt>Python</dt><dd id="runtime-python"></dd>
+          <dt>CODEX_HOME</dt><dd id="runtime-codex-home"></dd>
+          <dt data-i18n="settings.dataDirectory">数据目录</dt><dd id="runtime-data-dir"></dd>
+          <dt data-i18n="settings.dependencies">依赖</dt><dd id="runtime-dependencies"></dd>
         </dl>
-        <label for="runtime-codex-exe" data-i18n="settings.codexExecutable">Codex 可执行文件</label>
-        <input id="runtime-codex-exe" type="text" autocomplete="off" spellcheck="false" data-i18n-placeholder="settings.codexAuto" placeholder="留空自动检测">
-        <p id="runtime-codex-detected"></p>
         <div id="runtime-setup" hidden>
           <p data-i18n="settings.runtimeSetupHint">当前使用系统依赖。可运行以下命令安装插件独立依赖，再重新加载插件。</p>
           <pre id="runtime-setup-command"></pre>
-          <button class="quiet" id="runtime-copy-setup" type="button" data-i18n="settings.copySetup">复制命令</button>
-        </div>
-        <div class="workflow-actions">
-          <button class="quiet" id="runtime-refresh" type="button" data-i18n="settings.runtimeRefresh">刷新状态</button>
-          <button id="runtime-save" type="button" data-i18n="settings.runtimeSave">保存路径</button>
+          <button class="quiet" data-copy="runtime-setup-command" type="button" data-i18n="settings.copySetup">复制命令</button>
         </div>
       </fieldset>
-      <p id="runtime-status" role="status"></p>
-    </details>
+    </section>
   </dialog>
-
-  <dialog id="clear-dialog" aria-labelledby="clear-label">
-    <h2 id="clear-label" data-i18n="clear.title">清空聊天室记录？</h2>
+  <dialog class="decision" id="clear-dialog" aria-labelledby="clear-label">
+    <h2 id="clear-label"><svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 14 10-10 8 8-9 9H9l-6-6zm5-5 8 8m-6 4h11"/></svg><span data-i18n="clear.title">清空聊天室记录？</span></h2>
     <p data-i18n="clear.desc">清除普通聊天消息，保留 Codex 任务、审批及回执。</p>
     <div class="dialog-buttons">
       <button class="dialog-cancel" id="cancel-clear" type="button" data-i18n="clear.cancel" autofocus>取消</button>
@@ -7818,8 +7918,8 @@
     </div>
   </dialog>
 
-  <dialog id="delete-conversation-dialog" aria-labelledby="delete-conversation-label" aria-describedby="delete-conversation-warning">
-    <h2 id="delete-conversation-label" data-i18n="deleteConv.title">删除会话？</h2>
+  <dialog class="decision" id="delete-conversation-dialog" aria-labelledby="delete-conversation-label" aria-describedby="delete-conversation-warning">
+    <h2 id="delete-conversation-label"><svg class="context-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15m-9 4v7m4-7v7"/></svg><span data-i18n="deleteConv.title">删除会话？</span></h2>
     <p id="delete-conversation-warning"><span data-i18n="deleteConv.warnBefore">将永久删除反重力会话及其在本面板中的聊天记录。目标会话为「</span><strong id="delete-conversation-preview"></strong><span data-i18n="deleteConv.warnAfter">」。此操作无法撤销。</span></p>
     <div class="dialog-buttons">
       <button class="dialog-cancel" id="cancel-delete-conversation" type="button" data-i18n="deleteConv.cancel" autofocus>取消</button>

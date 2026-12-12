@@ -61,8 +61,8 @@ const newConversationButton = document.getElementById("new-conversation");
 const activeConversationsTab = document.getElementById("active-conversations-tab");
 const conversationsCloseButton = document.getElementById("conversations-close");
 const archivedConversationsButton = document.getElementById("archived-conversations");
-const listPartnerAvatar = document.getElementById("list-partner-avatar");
-const listPartnerName = document.getElementById("list-partner-name");
+const menuAvatar = document.getElementById("menu-avatar");
+const menuPartner = document.getElementById("menu-partner");
 const listTelemetry = document.getElementById("list-telemetry");
 let favoritesReturnToList = false;
 const favoritesButton = document.getElementById("favorites-btn");
@@ -79,6 +79,9 @@ const moreMenu = document.getElementById("more-menu");
 const codexDialog = document.getElementById("codex-dialog");
 const codexFailureReason = document.getElementById("codex-failure-reason");
 const codexErrorLine = document.getElementById("codex-error");
+const codexLog = document.getElementById("codex-log");
+const codexLogState = document.getElementById("codex-log-state");
+const codexRetry = document.getElementById("codex-retry");
 let codexView;
 const diffView = createCodexDiffView({ callTool, showDialogAt, closeDialog, refresh: () => void loadState() });
 let diffCursor;
@@ -116,14 +119,18 @@ const previewCaption = document.getElementById("preview-caption");
 const editProfileButton = document.getElementById("edit-profile");
 const settingsButton = document.getElementById("open-settings");
 const settingsDialog = document.getElementById("settings-dialog");
+const settingsTabs = [...document.querySelectorAll("#settings-tabs [role=tab]")];
 const languageChoices = document.getElementById("language-choices");
 const senderToggle = document.getElementById("sender-enabled");
 const senderStatus = document.getElementById("sender-status");
+const senderLogs = document.getElementById("sender-logs");
 const senderError = document.getElementById("sender-error");
 const workflowSettings = document.getElementById("workflow-settings");
 const workflowFields = document.getElementById("workflow-settings-fields");
-const workflowReplyTarget = document.getElementById("workflow-reply-target");
-const workflowReviewer = document.getElementById("workflow-reviewer");
+const workflowExpand = document.getElementById("workflow-expand");
+const workflowSave = document.getElementById("workflow-save");
+const workflowRestore = document.getElementById("workflow-restore");
+const workflowUndo = document.getElementById("workflow-undo");
 const workflowContextLimit = document.getElementById("workflow-context-limit");
 const workflowInstruction = document.getElementById("workflow-instruction");
 const workflowStatus = document.getElementById("workflow-status");
@@ -132,6 +139,10 @@ let workflowBusy = false;
 const runtimeSettings = document.getElementById("runtime-settings");
 const runtimeFields = document.getElementById("runtime-settings-fields");
 const runtimeCodexExe = document.getElementById("runtime-codex-exe");
+const runtimeSave = document.getElementById("runtime-save");
+const runtimeProbe = document.getElementById("runtime-codex-probe");
+const runtimeModels = document.getElementById("runtime-models");
+const runtimeLogin = document.getElementById("runtime-login");
 const runtimeStatus = document.getElementById("runtime-status");
 const runtimeSetupCommand = document.getElementById("runtime-setup-command");
 let runtimeBusy = false;
@@ -179,15 +190,15 @@ const sheetImport = document.getElementById("sheet-import");
 const sheetImportCollection = document.getElementById("sheet-import-collection");
 const sheetImportCollections = document.getElementById("sheet-import-collections");
 const sheetImportTags = document.getElementById("sheet-import-tags");
-const sheetImportStatus = document.getElementById("sheet-import-status");
+const sheetTitle = document.getElementById("sheet-title");
 const sheetToast = document.getElementById("sheet-toast");
 const sheetToastText = document.getElementById("sheet-toast-text");
 const sheetToastClose = document.getElementById("sheet-toast-close");
 const sheetManageBar = document.getElementById("sheet-manage-bar");
 const sheetManageInfo = document.getElementById("sheet-manage-info");
 const sheetDeleteCollection = document.getElementById("sheet-delete-collection");
-const sheetDeleteCollectionConfirm = document.getElementById("sheet-delete-collection-confirm");
-const sheetDeleteCollectionCancel = document.getElementById("sheet-delete-collection-cancel");
+const sheetDeleteConfirm = document.getElementById("sheet-delete-confirm");
+const sheetDeleteCancel = document.getElementById("sheet-delete-cancel");
 const sheetEditor = document.getElementById("sheet-editor");
 const sheetEditDesc = document.getElementById("sheet-edit-desc");
 const sheetEditCollection = document.getElementById("sheet-edit-collection");
@@ -195,10 +206,7 @@ const sheetEditTags = document.getElementById("sheet-edit-tags");
 const sheetEditSave = document.getElementById("sheet-edit-save");
 const sheetEditDelete = document.getElementById("sheet-edit-delete");
 const sheetEditCancel = document.getElementById("sheet-edit-cancel");
-const sheetTabsWrap = document.getElementById("sheet-tabs-wrap");
 const sheetTabs = document.getElementById("sheet-tabs");
-const sheetTabsPrev = document.getElementById("sheet-tabs-prev");
-const sheetTabsNext = document.getElementById("sheet-tabs-next");
 const sheetClose = document.getElementById("sheet-close");
 const sheetCaption = document.getElementById("sheet-caption");
 const sheetCollection = document.getElementById("sheet-collection");
@@ -216,6 +224,7 @@ const messageMenu = document.getElementById("message-menu");
 const quickStickers = document.getElementById("quick-stickers");
 const reactionFeedbackButton = document.getElementById("reaction-feedback-btn");
 const reactionMoreButton = document.getElementById("reaction-more-btn");
+const reactionPanel = document.getElementById("reaction-panel");
 const reactionSearch = document.getElementById("reaction-search");
 const reactionDrawer = document.getElementById("reaction-drawer");
 const replyButton = document.getElementById("reply-message");
@@ -265,15 +274,13 @@ const MAX_BACKGROUND_DATA_LENGTH = 4 * Math.floor(380 * 1024 / 3);
 const PROFILE_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp"]);
 const IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
 const MESSAGE_ICONS = {
-  reaction: '<circle cx="10" cy="12" r="7"/><path d="M7 13.5c1.5 2 4.5 2 6 0M7.5 10h.01m5 0h.01M19 4v6m-3-3h6"/>',
-  reply: '<path d="m10 5-6 6 6 6M4 11h8a7 7 0 0 1 7 7v1"/>',
-  copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 5V4a1 1 0 0 0-1-1H5a2 2 0 0 0-2 2v10a1 1 0 0 0 1 1h1"/>',
   expedite: '<path d="m13 2-9 12h7l-1 8 10-12h-7l1-8Z"/>',
   recall: '<path d="m9 4-5 5 5 5M4 9h11a5 5 0 0 1 5 5v5"/>',
   failure: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5v5.5m0 3h.01"/>',
 };
 const codexFailureTitle = outcome => outcome === "failed"
-  ? t("codex.failedTitle") : outcome === "disconnected" ? t("codex.disconnectedTitle") : "";
+  ? t("codex.failedTitle") : outcome === "disconnected" ? t("codex.disconnectedTitle")
+    : outcome === "not_started" ? t("codex.notStartedTitle") : "";
 const stickerCache = new Map();
 const stickerRequests = [];
 let activeStickerRequests = 0;
@@ -399,10 +406,16 @@ function showDialogAt(dialog, trigger) {
   }
 }
 
+function syncPickerSurface() {
+  const panel = activeMenu?.menu ?? (stickerSheet.hidden ? null : stickerSheet);
+  threadFieldController.setPickerSurface?.(panel?.querySelector(".picker-surface") ?? panel);
+}
+
 function closeMenu(restoreFocus = false) {
   const current = activeMenu;
   if (!current) return;
   activeMenu = undefined;
+  syncPickerSurface();
   if (current.trigger?.hasAttribute?.("aria-expanded")) {
     current.trigger.setAttribute("aria-expanded", "false");
   }
@@ -411,12 +424,11 @@ function closeMenu(restoreFocus = false) {
     current.request?.abort();
     input.removeAttribute("aria-activedescendant");
   }
+  if (current.menu === projectMenu) current.request?.abort();
   if (current.menu === messageMenu) {
-    setReactionCollection();
-    reactionFeedbackButton.hidden = true;
-    reactionMoreButton.hidden = true;
+    // Keep the outgoing layout intact until the popover leaves the top layer.
     delete messages.dataset.contextMenu;
-    delete messageMenu.dataset.mode;
+    for (const image of messageMenu.querySelectorAll("img")) stickerObserver.unobserve(image);
   }
   if (current.menu.hidePopover) {
     current.menu.hidePopover();
@@ -449,28 +461,43 @@ function openMenu(menu, trigger, { point, row } = {}) {
     trigger.setAttribute("aria-expanded", "true");
   }
   positionMenu(activeMenu);
+  syncPickerSurface();
 }
 
 function positionMenu({ menu, trigger, point }) {
-  const anchor = trigger.getBoundingClientRect?.();
-  if (!anchor) return;
-  const width = menu.offsetWidth;
-  const height = menu.offsetHeight;
-  const leftAligned = trigger === plusButton || trigger === input;
-  const x = point?.x ?? (leftAligned ? anchor.left : anchor.right - width);
-  const start = point?.y ?? anchor.top;
-  const end = point?.y ?? anchor.bottom;
+  const atComposer = trigger === plusButton || trigger === input;
+  const anchor = (atComposer ? composerCard : trigger).getBoundingClientRect();
   const viewport = window.visualViewport;
+  const root = document.documentElement;
   const leftEdge = (viewport?.offsetLeft ?? 0) + 8;
   const topEdge = (viewport?.offsetTop ?? 0) + 8;
-  const rightEdge = leftEdge - 16 + (viewport?.width ?? document.documentElement.clientWidth);
-  const bottomEdge = topEdge - 16 + (viewport?.height ?? document.documentElement.clientHeight);
-  const placeAbove = end + height + 6 > bottomEdge && start - topEdge > bottomEdge - end;
+  const rightEdge = leftEdge - 16 + (viewport?.width ?? root.clientWidth);
+  const bottomEdge = Math.min(topEdge - 8 + (viewport?.height ?? root.clientHeight), document.body.clientHeight) - 8;
+  const start = (point?.y ?? anchor.top) - (menu === plusMenu ? 0 : 6);
+  const end = (point?.y ?? anchor.bottom) + 6;
+  const above = start - topEdge;
+  const below = bottomEdge - end;
+  // Anchor the near edge. Filtering, pagination and opening a collection only change the far edge.
+  const placeAbove = atComposer || above > below;
+  // In a short sidebar allow overlap with the anchor so at least one result still fits.
+  const minSpace = menu === plusMenu ? 128 : atComposer || menu.dataset.mode === "reaction" ? 180
+    : menu === messageMenu && !quickStickers.hidden ? 134 : 96;
+  const space = Math.max(0, Math.min(bottomEdge - topEdge, Math.max(minSpace, placeAbove ? above : below)));
+  menu.dataset.side = placeAbove ? "above" : "below";
+  menu.style.setProperty("--menu-space", space + "px");
+  menu.style.top = placeAbove ? "auto" : Math.min(end, bottomEdge - space) + "px";
+  menu.style.bottom = placeAbove ? root.clientHeight - Math.max(start, topEdge + space) + "px" : "auto";
+  if (menu === plusMenu) {
+    menu.style.left = leftEdge - 8 + "px";
+    menu.style.width = rightEdge - leftEdge + 16 + "px";
+    return;
+  }
+  const width = menu.offsetWidth;
+  const x = point ? point.x - width / 2 : atComposer ? anchor.left : anchor.right - width;
   const left = Math.max(leftEdge, Math.min(x, rightEdge - width));
-  const top = Math.max(topEdge, Math.min(placeAbove ? start - height - 6 : end + 6, bottomEdge - height));
-  const origin = (point?.x ?? anchor.left + anchor.width / 2) - left;
+  const source = atComposer ? trigger.getBoundingClientRect() : anchor;
+  const origin = (point?.x ?? source.left + source.width / 2) - left;
   menu.style.left = left + "px";
-  menu.style.top = top + "px";
   menu.style.transformOrigin = `${Math.max(0, Math.min(width, origin))}px ${placeAbove ? "bottom" : "top"}`;
   menu.style.setProperty("--panel-shift", placeAbove ? "6px" : "-5px");
 }
@@ -635,6 +662,7 @@ function setConversation({ id, authority = "", openId }, selectedId = selectedTh
   cancelSyncRequest();
   if (switched || selectionChanged || viewedThreadId() !== previousView) {
     if (activeMenu?.trigger === plusButton || activeMenu?.trigger === input) closeMenu();
+    if (!stickerSheet.hidden) setDrawerOpen(false);
     resetThreadView();
   }
   else if (firstId) loaded = false;
@@ -733,7 +761,7 @@ function updateControls() {
   }
   replyButton.disabled = !canQuote(activeMenu?.row);
   refreshFavoriteControls();
-  drawer.disabled = !canSend;
+  drawer.disabled = sheetManageBar.hidden ? !canSend : !canUseTools;
   clearButton.disabled = !canUseTools || !hostConversation.id || otherConversation || busy || !hasMessages
     || Boolean(inactiveLabel) || hostConversation.id === archivingConversation || hostConversation.id === deletingConversation;
   conversationsButton.disabled = !canUseTools || clearing;
@@ -1398,7 +1426,6 @@ function renderThreads() {
     remove.setAttribute("aria-label", t("conversations.deleteAria", { preview: item.preview }));
     const row = document.createElement("div");
     row.className = "conversation-row";
-    row.style.setProperty("--wafer-i", String(rowIndex));
     if (enter) {
       row.dataset.rowEnter = "true";
       row.style.setProperty("--row-delay", `${rowIndex * 24}ms`);
@@ -1598,22 +1625,28 @@ function renderSenderSettings() {
   renderLanguageChoices();
   senderToggle.checked = targetSenderEnabled === true;
   senderToggle.disabled = typeof targetSenderEnabled !== "boolean";
+  senderStatus.dataset.state = senderToggle.disabled ? "error" : !targetSenderEnabled ? "off" : targetSenderOnline ? "online" : "waiting";
   senderStatus.textContent = senderToggle.disabled ? t("settings.statusUnavailable")
     : !targetSenderEnabled ? t("settings.statusOff")
     : targetSenderOnline ? t("settings.statusOnline") : t("settings.statusWaiting");
+  senderLogs.hidden = !targetSenderEnabled || targetSenderOnline || !senderLogs.lastElementChild.textContent;
+  document.getElementById("runtime-sender").textContent = senderStatus.textContent;
 }
 
 async function changeSenderSettings(enabled) {
   if (updatingSenderSettings) return;
   updatingSenderSettings = true;
   senderToggle.disabled = true;
+  senderLogs.hidden = true;
   senderError.hidden = true;
+  senderStatus.dataset.state = "waiting";
   senderStatus.textContent = enabled === undefined ? t("settings.reading") : t("settings.saving");
   cancelSyncRequest();
   try {
     const { structuredContent } = await callTool("chat_sender_settings", enabled === undefined ? {} : { enabled });
     targetSenderEnabled = structuredContent.enabled;
     targetSenderOnline = structuredContent.online;
+    senderLogs.lastElementChild.textContent = structuredContent.logs || "";
   } catch (error) {
     senderError.textContent = isMissingTool(error, "chat_sender_settings")
       ? t("settings.reloadMcp") : error.message || t("settings.updateFailed");
@@ -1627,18 +1660,51 @@ async function changeSenderSettings(enabled) {
   }
 }
 
+function selectSettingsTab(tab) {
+  const previous = settingsTabs.findIndex(button => button.getAttribute("aria-selected") === "true");
+  const offset = Math.sign(settingsTabs.indexOf(tab) - previous) * 12;
+  settingsDialog.style.setProperty("--tab-shift", offset + "px");
+  for (const button of settingsTabs) {
+    const current = tab === button;
+    button.tabIndex = current ? 0 : -1;
+    button.setAttribute("aria-selected", String(current));
+    document.getElementById(button.getAttribute("aria-controls")).hidden = !current;
+  }
+  if (!workflowSettings.hidden && workflowFields.disabled) void editWorkflow();
+  if (!runtimeSettings.hidden && runtimeFields.disabled) void editRuntime();
+}
+
+function expandInstruction(expanded) {
+  workflowExpand.setAttribute("aria-expanded", String(expanded));
+  workflowExpand.dataset.i18n = expanded ? "settings.collapse" : "settings.expand";
+  workflowExpand.textContent = t(workflowExpand.dataset.i18n);
+  document.getElementById("workflow-options").inert = expanded;
+}
+
+function updateWorkflowControls() {
+  const dirty = workflowContextLimit.value !== workflowContextLimit.defaultValue
+    || workflowInstruction.value !== workflowInstruction.defaultValue
+    || [...workflowFields.querySelectorAll("input[type=radio]")].some(radio => radio.checked !== radio.defaultChecked);
+  workflowSave.disabled = workflowUndo.disabled = !dirty;
+  workflowRestore.disabled = workflowInstruction.value === workflowDefault;
+  workflowStatus.classList.remove("error");
+  workflowStatus.textContent = dirty ? t("settings.unsaved") : "";
+}
+
 async function editWorkflow(save = false) {
   if (workflowBusy) return;
   const contextLimit = Number(workflowContextLimit.value);
   if (save && (!workflowContextLimit.value.trim() || !Number.isInteger(contextLimit)
       || (contextLimit !== 0 && (contextLimit < 1000 || contextLimit > 10000000)))) {
+    expandInstruction(false);
     workflowStatus.textContent = t("settings.workflowInvalidLimit");
     workflowStatus.classList.add("error");
+    workflowContextLimit.focus();
     return;
   }
   const args = save ? {
-    reply_target: workflowReplyTarget.value,
-    reviewer: workflowReviewer.value,
+    reply_target: workflowSettings.elements.namedItem("reply_target").value,
+    reviewer: workflowSettings.elements.namedItem("reviewer").value,
     context_limit: contextLimit,
     instruction: workflowInstruction.value,
   } : {};
@@ -1649,10 +1715,12 @@ async function editWorkflow(save = false) {
   try {
     const { structuredContent: config } = await callTool("chat_workflow_settings", args);
     workflowDefault = config.default_instruction;
-    workflowReplyTarget.value = config.reply_target;
-    workflowReviewer.value = config.reviewer;
-    workflowContextLimit.value = String(config.context_limit);
-    workflowInstruction.value = config.instruction;
+    for (const radio of workflowFields.querySelectorAll("input[type=radio]")) {
+      radio.defaultChecked = radio.checked = radio.value === config[radio.name];
+    }
+    workflowContextLimit.defaultValue = workflowContextLimit.value = String(config.context_limit);
+    workflowInstruction.defaultValue = workflowInstruction.value = config.instruction;
+    updateWorkflowControls();
     workflowFields.disabled = false;
     workflowStatus.textContent = save ? t("settings.workflowSaved") : "";
   } catch (error) {
@@ -1665,31 +1733,81 @@ async function editWorkflow(save = false) {
   }
 }
 
-async function editRuntime(save = false) {
+function displayCodexProbe(info) {
+  const native = info.codex_probe;
+  runtimeModels.replaceChildren();
+  runtimeLogin.hidden = !native?.requires_login;
+  document.getElementById("runtime-login-command").textContent = info.login_command || "";
+  runtimeProbe.textContent = info.codex_error || "";
+  runtimeProbe.dataset.state = info.codex_error ? "error" : "off";
+  if (!native) return;
+  if (native.requires_login || !native.models.length) {
+    runtimeProbe.dataset.state = "waiting";
+    runtimeProbe.textContent = t(native.requires_login ? "settings.codexLoginRequired" : "settings.codexNoModels");
+    return;
+  }
+  runtimeProbe.dataset.state = "online";
+  runtimeProbe.textContent = t("settings.codexConnected", { count: native.models.length });
+  for (const model of native.models) {
+    const name = document.createElement("dt");
+    name.textContent = model.model;
+    if (model.default) {
+      const mark = document.createElement("span");
+      mark.textContent = t("settings.defaultModel");
+      name.append(mark);
+    }
+    const efforts = document.createElement("dd");
+    for (const effort of model.efforts) {
+      const label = document.createElement(effort === model.default_effort ? "strong" : "span");
+      label.textContent = effort;
+      efforts.append(label);
+    }
+    if (!efforts.childElementCount) efforts.textContent = "—";
+    runtimeModels.append(name, efforts);
+  }
+}
+
+function updateRuntimeDraft() {
+  runtimeSave.disabled = runtimeCodexExe.value === runtimeCodexExe.defaultValue;
+  runtimeStatus.classList.remove("error");
+  runtimeStatus.textContent = runtimeSave.disabled ? "" : t("settings.runtimeDraft");
+}
+
+async function editRuntime(save = false, probe = false) {
   if (runtimeBusy) return;
   runtimeBusy = true;
   runtimeFields.disabled = true;
   runtimeStatus.classList.remove("error");
-  runtimeStatus.textContent = t(save ? "settings.saving" : "settings.reading");
+  runtimeStatus.textContent = t(save ? "settings.saving" : probe ? "settings.checking" : "settings.reading");
+  displayCodexProbe({});
   try {
-    const { structuredContent: info } = await callTool("chat_runtime_settings", save ? { codex_exe: runtimeCodexExe.value } : {});
-    runtimeCodexExe.value = info.codex_exe;
+    const { structuredContent: info } = await callTool("chat_runtime_settings", {
+      ...(save || probe ? { codex_exe: runtimeCodexExe.value } : {}),
+      check_only: probe,
+    });
+    if (!probe) {
+      runtimeCodexExe.value = info.codex_exe;
+      runtimeCodexExe.defaultValue = info.codex_exe;
+    }
     document.getElementById("runtime-version").textContent = info.version;
     document.getElementById("runtime-python").textContent = info.python_version + " · " + info.python;
     document.getElementById("runtime-data-dir").textContent = info.data_dir;
+    document.getElementById("runtime-codex-home").textContent = info.codex_home;
     document.getElementById("runtime-dependencies").textContent = t(info.isolated ? "settings.isolatedRuntime" : "settings.systemRuntime")
       + " · " + Object.entries(info.dependencies).map(([name, version]) => name + " " + (version || "—")).join(" · ");
     document.getElementById("runtime-tasks").textContent = String(info.active_tasks);
-    document.getElementById("runtime-sender").textContent = t(info.sender_online ? "settings.statusOnline" : "settings.statusOff");
     const detected = document.getElementById("runtime-codex-detected");
-    detected.textContent = info.codex_error || info.codex_detected || t("settings.codexMissing");
+    detected.textContent = info.codex_detected || (info.codex_error ? "" : t("settings.codexMissing"));
+    displayCodexProbe(info);
     detected.classList.toggle("error", !info.codex_detected);
     document.getElementById("runtime-setup").hidden = info.isolated;
     runtimeSetupCommand.textContent = info.setup_command;
     runtimeFields.disabled = false;
-    runtimeStatus.textContent = info.active_tasks ? t("settings.runtimeUpdateWarning") : save ? t("settings.runtimeSaved") : "";
+    updateRuntimeDraft();
+    if (save) runtimeStatus.textContent = t("settings.runtimeSaved");
+    document.getElementById("runtime-busy-warning").hidden = !info.active_tasks;
   } catch (error) {
-    runtimeFields.disabled = !save;
+    runtimeFields.disabled = !save && !probe;
     runtimeStatus.classList.add("error");
     runtimeStatus.textContent = isMissingTool(error, "chat_runtime_settings")
       ? t("settings.reloadMcp") : error.message || t("settings.statusUnavailable");
@@ -1702,14 +1820,14 @@ function openSettings(trigger) {
   if (settingsButton.disabled || settingsDialog.open) return;
   closeMenu(true);
   renderLanguageChoices();
-  showDialogAt(settingsDialog, trigger);
-  void changeSenderSettings();
-  workflowSettings.open = false;
+  expandInstruction(false);
   workflowFields.disabled = true;
   workflowStatus.textContent = "";
-  runtimeSettings.open = false;
   runtimeFields.disabled = true;
   runtimeStatus.textContent = "";
+  selectSettingsTab(settingsTabs[0]);
+  showDialogAt(settingsDialog, trigger);
+  void changeSenderSettings();
 }
 
 function showConversationError(message, openSenderSettings = false) {
@@ -1729,11 +1847,33 @@ function openCodex(trigger, receipt) {
   closeMenu(true);
   codexView = { conversation: viewedThreadId(), jobId: receipt.codex.job_id, controller: new AbortController(), cursor: 0 };
   codexErrorLine.hidden = true;
-  document.getElementById("codex-log").replaceChildren();
+  codexDialog.dataset.outcome = receipt.codex.outcome || "";
+  codexLog.replaceChildren();
+  document.getElementById("codex-usage").textContent = "";
+  const ids = document.getElementById("codex-identifiers");
+  ids.open = false;
+  const list = ids.querySelector("dl");
+  list.replaceChildren();
+  for (const key of ["job_id", "thread_id", "turn_id"]) {
+    const id = receipt.codex[key];
+    if (!id) continue;
+    const label = document.createElement("dt");
+    label.textContent = t("codex." + key);
+    const value = document.createElement("dd");
+    const copy = document.createElement("button");
+    copy.type = "button";
+    copy.className = "quiet";
+    copy.textContent = t("settings.copy");
+    copy.setAttribute("aria-label", copy.textContent + " " + label.textContent);
+    copy.addEventListener("click", () => void copyPanelValue(copy, id));
+    value.append(id, copy);
+    list.append(label, value);
+  }
   codexFailureReason.hidden = false;
   codexFailureReason.textContent = receipt.text;
   document.getElementById("codex-title").textContent = codexFailureTitle(receipt.codex.outcome) || t("codex.title");
   showDialogAt(codexDialog, trigger);
+  codexLog.parentElement.scrollTop = 0;
   void receiveCodexEvents(codexView);
 }
 
@@ -1741,6 +1881,8 @@ function codexError(view, error) {
   if (view !== codexView) return;
   codexErrorLine.textContent = String(error?.message || error);
   codexErrorLine.hidden = false;
+  codexLogState.textContent = "";
+  codexRetry.hidden = false;
 }
 
 function codexEventText(event) {
@@ -1750,10 +1892,9 @@ function codexEventText(event) {
     const status = {
       completed: t("codex.completed"), interrupted: t("codex.interrupted"), failed: t("codex.failed"),
     }[event.status] || event.status;
-    return event.reason ? status + " · " + event.reason : status;
+    return status;
   }
-  if (method === "thread/tokenUsage/updated") return t("codex.tokens", { tokens: event.tokens });
-  if (method === "error" || method === "connection/error") return event.reason;
+  if (method === "error") return event.reason;
   if (method === "item/completed" && event.kind === "agentMessage") return event.text;
   if (method === "item/started" || method === "item/completed") {
     const kind = {
@@ -1837,14 +1978,13 @@ function drawCodexApproval(box, request, messageId, actionButton) {
   ];
   row.append(description);
   for (const [action, label, path] of actions) {
-    if (action === "acceptForSession" && availableDecisions && !availableDecisions.includes(action)) continue;
+    if (availableDecisions && !availableDecisions.includes(action)) continue;
     const button = actionButton(label, action);
     button.className = "message-status-action codex-approval-action";
     button.dataset.action = action;
     button.title = label;
     button.setAttribute("aria-label", label);
     button.innerHTML = `<span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg></span>`;
-    button.disabled = Boolean(availableDecisions && !availableDecisions.includes(action));
     row.append(button);
   }
   box.append(row, panel);
@@ -1989,8 +2129,13 @@ function updateCodexBubble(bubble, message) {
   if (delivery) {
     let status = bubble.querySelector(".codex-delivery");
     if (!status) {
-      status = document.createElement("small");
+      status = document.createElement(title ? "small" : "button");
       status.className = "codex-delivery";
+      if (!title) {
+        status.type = "button";
+        status.setAttribute("aria-haspopup", "dialog");
+        status.addEventListener("click", () => openCodex(status, message));
+      }
       bubble.append(status);
     }
     if (status.dataset.delivery !== delivery) status.dataset.delivery = delivery;
@@ -2002,6 +2147,10 @@ function updateCodexBubble(bubble, message) {
       unconfirmed: t("codex.receipt.unconfirmed"), too_long: t("codex.receipt.tooLong"),
     }[delivery] || "";
     if (status.textContent !== label) status.textContent = label;
+    if (!title) {
+      status.title = t("codex.viewTitle", { title: t("codex.title") });
+      status.setAttribute("aria-label", label + " · " + status.title);
+    }
   }
   if (!("request_id" in message.codex)) return;
   const request = message.codex_request;
@@ -2036,35 +2185,51 @@ function updateCodexBubble(bubble, message) {
 }
 
 async function receiveCodexEvents(view) {
-  const log = document.getElementById("codex-log");
+  codexRetry.hidden = true;
+  codexErrorLine.hidden = true;
+  codexLogState.textContent = t("codex.loading");
   try {
     while (view === codexView) {
       const { structuredContent: state } = await callTool("chat_codex_events", {
         conversation_id: view.conversation, job_id: view.jobId, after: view.cursor,
       }, { signal: view.controller.signal, timeout: 30_000 });
       if (view !== codexView || view.controller.signal.aborted || state.job_id !== view.jobId) return;
-      const lines = state.missed ? [t("codex.missedEvents")] : [];
+      codexLogState.textContent = "";
+      if (state.missed) {
+        const gap = document.createElement("li");
+        gap.textContent = t("codex.missedEvents");
+        codexLog.append(gap);
+      }
       for (const event of state.events) {
-        if (event.method === "connection/error" || (event.method === "turn/completed" && event.status === "failed")) {
+        if (event.method === "thread/tokenUsage/updated") {
+          document.getElementById("codex-usage").textContent = t("codex.tokens", { tokens: event.tokens });
+        } else if (["connection/error", "dispatch/rejected"].includes(event.method)) {
           if (event.reason) codexFailureReason.textContent = event.reason;
         } else {
+          if (event.method === "turn/completed" && event.reason) codexFailureReason.textContent = event.reason;
           const text = codexEventText(event);
-          if (text) lines.push(text);
+          if (!text) continue;
+          const row = document.createElement("li");
+          row.textContent = text;
+          row.dataset.kind = event.kind || event.method;
+          row.toggleAttribute("data-problem", event.method === "error" || event.status === "failed"
+            || event.status === "declined" || Boolean(event.exitCode));
+          codexLog.append(row);
         }
       }
-      for (const text of lines) {
-        const row = document.createElement("div");
-        row.textContent = text;
-        log.append(row);
-        if (log.children.length > 100) log.firstElementChild.remove();
-      }
-      if (lines.length) log.scrollTop = log.scrollHeight;
+      while (codexLog.children.length > 100) codexLog.firstElementChild.remove();
       view.cursor = state.cursor;
-      if (state.done) return;
+      if (state.done) {
+        if (!codexLog.childElementCount) codexLogState.textContent = t("codex.emptyLog");
+        return;
+      }
     }
   } catch (error) { if (!view.controller.signal.aborted) codexError(view, error); }
 }
 
+codexRetry.addEventListener("click", () => {
+  if (codexView && !codexRetry.hidden) void receiveCodexEvents(codexView);
+});
 document.getElementById("close-codex").addEventListener("click", () => void closeDialog(codexDialog));
 codexDialog.addEventListener("close", () => {
   if (codexDialog.open) return;
@@ -2127,11 +2292,8 @@ function applyProfile(profile) {
   document.title = t("brand.docTitle", { name });
   headerAvatar.src = avatar;
   headerAvatar.alt = name;
-  if (listPartnerAvatar) {
-    listPartnerAvatar.src = avatar;
-    listPartnerAvatar.alt = name;
-  }
-  if (listPartnerName) listPartnerName.textContent = name;
+  menuAvatar.src = avatar;
+  menuPartner.textContent = name;
   avatarButton.setAttribute("aria-label", t("header.avatarAria", { name }));
   voiceButton.setAttribute("aria-label", t("header.voiceAria", { name }));
   updateControls();
@@ -2623,8 +2785,8 @@ const DRAWER_PAGE_SIZE = 48;
 const THUMB_BATCH_SIZE = 16;
 const stickerThumbCache = new Map();
 let thumbnailBatch;
-let sheetManageMode = false;
 let editingStickerId = "";
+let pendingStickerDelete;
 let sheetToastTimer = 0;
 let drawerItems = [];
 let drawerRenderedCount = 0;
@@ -2810,104 +2972,145 @@ function collectionDisplayName(name) {
   return name;
 }
 
-function activeCollectionKey() {
-  if (activeCollection === ALL_STICKERS || activeCollection === FEEDBACK_COLLECTION) return "";
-  return stickersInCollection(activeCollection)[0]?.collection_key || "";
-}
-
 function updateSheetCaption(sticker) {
-  if (!sticker) {
-    sheetCaption.textContent = sheetManageMode ? t("stickers.captionManage") : t("stickers.captionDirect");
-    const count = drawerItems.length;
-    sheetCollection.textContent = count ? t("stickers.collectionCount", { count }) : "";
-    return;
+  const feedback = activeCollection === FEEDBACK_COLLECTION;
+  const key = feedback ? "stickers.captionFeedback" : "stickers.captionDirect";
+  sheetCaption.textContent = sticker?.description || t(key);
+  sheetCaption.title = sheetCaption.textContent;
+  sheetCollection.textContent = sticker ? collectionDisplayName(sticker.collection)
+    : drawerItems.length ? t("stickers.collectionCount", { count: drawerItems.length }) : "";
+}
+
+function resetStickerDelete(restoreFocus = false) {
+  const trigger = pendingStickerDelete?.trigger;
+  pendingStickerDelete = undefined;
+  trigger?.removeAttribute("aria-expanded");
+  if (sheetManageInfo.firstElementChild) stickerObserver.unobserve(sheetManageInfo.firstElementChild);
+  sheetDeleteConfirm.hidden = true;
+  sheetDeleteCancel.hidden = true;
+  // Imported packs can share a display name. Offer bulk deletion only for one unambiguous key.
+  const items = !sheetManageBar.hidden && activeCollection !== ALL_STICKERS && activeCollection !== FEEDBACK_COLLECTION
+    ? stickersInCollection(activeCollection) : [];
+  const key = items[0]?.collection_key;
+  sheetDeleteCollection.value = key && items.every(item => item.collection_key === key && !isProtectedSticker(item)) ? key : "";
+  sheetDeleteCollection.hidden = !sheetDeleteCollection.value;
+  sheetManageInfo.textContent = sheetDeleteCollection.value
+    ? t("stickers.collectionSummary", { name: activeCollection, count: items.length })
+    : activeCollection === FEEDBACK_COLLECTION ? t("stickers.protected") : t("stickers.captionManage");
+  sheetManageInfo.title = activeCollection === ALL_STICKERS ? t("stickers.allSummary") : sheetManageInfo.textContent;
+  if (restoreFocus) trigger?.focus({ preventScroll: true });
+}
+
+function requestStickerDelete(trigger, stickerId) {
+  if (stickerSheet.hidden || sheetManageBar.hidden || stickersButton.disabled || sheetEditor.disabled) return;
+  if (pendingStickerDelete?.trigger === trigger) return resetStickerDelete(true);
+  const pack = trigger === sheetDeleteCollection;
+  const sticker = catalog.get(stickerId);
+  if (pack ? !sheetDeleteCollection.value : !sticker || isProtectedSticker(sticker)) return;
+  if (pendingStickerDelete) resetStickerDelete();
+  const request = pack ? { action: "delete_collection", collection_key: sheetDeleteCollection.value, confirm: true }
+    : { action: "delete_sticker", sticker_id: stickerId };
+  pendingStickerDelete = { trigger, request };
+  trigger.setAttribute("aria-expanded", "true");
+  sheetToast.hidden = true;
+  sheetDeleteCollection.hidden = true;
+  if (!pack) {
+    const last = !stickersInCollection(sticker.collection).some(item =>
+      item.collection_key === sticker.collection_key && item.id !== stickerId);
+    sheetManageInfo.title = last ? t("stickers.deleteLast", { name: sticker.collection })
+      : sticker.description || collectionDisplayName(sticker.collection);
+    sheetManageInfo.replaceChildren(stickerImage(stickerId, "", "", true), sheetManageInfo.title);
   }
-  sheetCaption.textContent = sticker.description;
-  sheetCollection.textContent = collectionDisplayName(sticker.collection);
+  sheetDeleteConfirm.textContent = t(pack ? "stickers.deleteCollectionConfirm" : "stickers.deleteOneConfirm");
+  sheetDeleteConfirm.hidden = false;
+  sheetDeleteCancel.hidden = false;
+  sheetDeleteCancel.focus({ preventScroll: true });
 }
 
-function resetDeleteCollectionConfirm() {
-  if (!sheetDeleteCollection) return;
-  const key = activeCollectionKey();
-  const canDelete = sheetManageMode && Boolean(key);
-  sheetDeleteCollection.hidden = !canDelete;
-  if (sheetDeleteCollectionConfirm) sheetDeleteCollectionConfirm.hidden = true;
-  if (sheetDeleteCollectionCancel) sheetDeleteCollectionCancel.hidden = true;
-  if (sheetManageInfo) {
-    const count = canDelete ? stickersInCollection(activeCollection).length : 0;
-    sheetManageInfo.textContent = canDelete
-      ? t("stickers.collectionSummary", { name: activeCollection, count })
-      : t("stickers.allSummary");
+function setSheetMode(mode) {
+  const browsing = mode === "browse" || mode === "manage";
+  const managing = mode === "manage" || mode === "edit";
+  const wasManaging = !sheetManageBar.hidden;
+  sheetImport.hidden = mode !== "import";
+  sheetEditor.hidden = mode !== "edit";
+  sheetManageBar.hidden = !managing;
+  sheetImportToggle.setAttribute("aria-expanded", String(!sheetImport.hidden));
+  sheetManageToggle.setAttribute("aria-pressed", String(managing));
+  sheetSearch.parentElement.hidden = !browsing;
+  sheetTabs.parentElement.hidden = !browsing;
+  sheetCaption.parentElement.hidden = mode !== "browse";
+  sheetTitle.hidden = browsing;
+  if (!browsing) sheetTitle.textContent = t(mode === "edit" ? "stickers.editTitle" : "stickers.importAria");
+  if (sheetEditor.hidden) editingStickerId = "";
+  if (managing !== wasManaging) {
+    drawer.disabled = managing ? stickersButton.disabled : !canSendInView();
+    // Keep the current scroll position, loaded batches and image elements in place.
+    for (const button of drawer.querySelectorAll(".protected-sticker")) button.disabled = managing;
+    for (const badge of drawer.querySelectorAll(".sticker-del-badge")) badge.hidden = !managing;
+    updateSheetCaption(null);
   }
+  resetStickerDelete();
 }
 
-function closeStickerEditor() {
-  editingStickerId = "";
-  if (sheetEditor) sheetEditor.hidden = true;
-}
-
-function setManageMode(enabled) {
-  sheetManageMode = Boolean(enabled);
-  stickerSheet.dataset.manage = String(sheetManageMode);
-  if (sheetManageToggle) sheetManageToggle.setAttribute("aria-pressed", String(sheetManageMode));
-  if (sheetManageBar) sheetManageBar.hidden = !sheetManageMode;
-  if (!sheetManageMode) closeStickerEditor();
-  resetDeleteCollectionConfirm();
-  updateSheetCaption(null);
-}
-
-function updateSheetTabsOverflow() {
-  if (!sheetTabsWrap || !sheetTabs || stickerSheet.hidden) return;
-  const max = sheetTabs.scrollWidth - sheetTabs.clientWidth;
-  if (!Number.isFinite(max) || max <= 2) {
-    delete sheetTabsWrap.dataset.overflowStart;
-    delete sheetTabsWrap.dataset.overflowEnd;
-    if (sheetTabsPrev) sheetTabsPrev.hidden = true;
-    if (sheetTabsNext) sheetTabsNext.hidden = true;
-    return;
+function selectStickerCollection(name) {
+  activeCollection = name;
+  for (const tab of sheetTabs.children) {
+    const selected = tab.dataset.collection === name;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+    if (selected) {
+      drawer.parentElement.setAttribute("aria-labelledby", tab.id);
+      tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
   }
-  const start = sheetTabs.scrollLeft > 2;
-  const end = sheetTabs.scrollLeft < max - 2;
-  if (start) sheetTabsWrap.dataset.overflowStart = "true";
-  else delete sheetTabsWrap.dataset.overflowStart;
-  if (end) sheetTabsWrap.dataset.overflowEnd = "true";
-  else delete sheetTabsWrap.dataset.overflowEnd;
-  if (sheetTabsPrev) sheetTabsPrev.hidden = !start;
-  if (sheetTabsNext) sheetTabsNext.hidden = !end;
+  renderStickerGrid();
 }
 
-function renderStickerSheet() {
-  const collections = new Set(Array.from(catalog.values(), sticker => sticker.collection));
-  sheetImportCollections.replaceChildren(...Array.from(collections, name => {
-    const option = document.createElement("option");
-    option.value = name;
-    return option;
-  }));
-  const names = [ALL_STICKERS];
-  if (collections.delete(FEEDBACK_COLLECTION)) names.unshift(FEEDBACK_COLLECTION);
-  names.push(...collections);
+function renderStickerSheet({ keepPosition = false } = {}) {
+  const covers = new Map();
+  for (const sticker of catalog.values()) {
+    if (!covers.has(sticker.collection)) covers.set(sticker.collection, sticker.id);
+  }
+  const names = [...covers.keys()].filter(name => name !== FEEDBACK_COLLECTION && name !== ALL_STICKERS);
+  sheetImportCollections.replaceChildren(...names.map(name => new Option(name, name)));
+  names.unshift(ALL_STICKERS);
+  if (covers.has(FEEDBACK_COLLECTION)) names.unshift(FEEDBACK_COLLECTION);
   if (!names.includes(activeCollection)) activeCollection = ALL_STICKERS;
+  const samePack = keepPosition && [...sheetTabs.children].some(tab =>
+    tab.dataset.collection === activeCollection && tab.getAttribute("aria-selected") === "true");
+  const scrollTop = drawer.scrollTop;
+  const scrollLeft = sheetTabs.scrollLeft;
+  const rendered = drawerRenderedCount;
+  for (const image of sheetTabs.querySelectorAll("img")) stickerObserver.unobserve(image);
   sheetTabs.replaceChildren();
   names.forEach((name, index) => {
     const tab = document.createElement("button");
     tab.type = "button";
     tab.role = "tab";
+    tab.id = "pack-" + index;
     tab.className = "sheet-tab";
-    tab.textContent = collectionDisplayName(name);
-    tab.dataset.active = String(name === activeCollection);
-    tab.setAttribute("aria-selected", String(name === activeCollection));
+    tab.setAttribute("aria-controls", "sheet-page");
+    tab.dataset.collection = name;
+    const label = document.createElement("span");
+    tab.title = label.textContent = collectionDisplayName(name);
+    const cover = document.createElement("span");
+    cover.className = "sheet-cover";
+    cover.setAttribute("aria-hidden", "true");
+    cover.append(name === ALL_STICKERS ? contextIcon("gallery") : stickerImage(covers.get(name), "", "", true));
+    tab.append(cover, label);
     tab.addEventListener("click", () => {
-      activeCollection = name;
-      closeStickerEditor();
-      renderStickerSheet();
-      requestAnimationFrame?.(() => sheetTabs.children[index]?.scrollIntoView?.({
-        behavior: "smooth", inline: "nearest", block: "nearest",
-      }));
+      if (activeCollection !== name) selectStickerCollection(name);
     });
     sheetTabs.append(tab);
   });
-  renderStickerGrid();
-  requestAnimationFrame?.(updateSheetTabsOverflow);
+  if (samePack) sheetTabs.scrollLeft = scrollLeft;
+  selectStickerCollection(activeCollection);
+  if (samePack) {
+    if (rendered > drawerRenderedCount && drawerRenderedCount < drawerItems.length) {
+      appendDrawerBatch(rendered - drawerRenderedCount);
+    }
+    drawer.scrollTop = scrollTop;
+  }
 }
 
 function renderStickerGrid() {
@@ -2918,15 +3121,28 @@ function renderStickerGrid() {
   drawerItems = filterStickers(stickersInCollection(activeCollection), query);
   drawerRenderedCount = 0;
   if (!drawerItems.length) {
-    const label = document.createElement("p");
+    const label = document.createElement("div");
     label.className = "hint";
-    label.textContent = query ? t("stickers.emptySearch") : t("stickers.empty");
+    const action = document.createElement("button");
+    action.type = "button";
+    action.textContent = t(query ? "search.clear" : "stickers.importAria");
+    action.addEventListener("click", () => {
+      if (query) {
+        sheetSearch.value = "";
+        renderStickerGrid();
+        sheetSearch.focus({ preventScroll: true });
+      } else {
+        setSheetMode("import");
+        sheetImportCollection.focus({ preventScroll: true });
+      }
+    });
+    label.append(contextIcon(query ? "search" : "gallery"), t(query ? "stickers.emptySearch" : "stickers.empty"), action);
     drawer.append(label);
   } else {
     appendDrawerBatch();
   }
   updateSheetCaption(null);
-  resetDeleteCollectionConfirm();
+  resetStickerDelete();
 }
 
 function isProtectedSticker(sticker) {
@@ -2936,30 +3152,33 @@ function isProtectedSticker(sticker) {
 function createDrawerChoice(sticker) {
   const button = document.createElement("button");
   button.type = "button";
-  button.className = "sticker-choice";
   button.dataset.stickerId = sticker.id;
-  const isProtected = isProtectedSticker(sticker);
-  button.dataset.protected = String(isProtected);
+  const protectedSticker = isProtectedSticker(sticker);
+  button.className = protectedSticker ? "sticker-choice protected-sticker" : "sticker-choice";
+  button.disabled = !sheetManageBar.hidden && protectedSticker;
   button.setAttribute("aria-label", `${sticker.description} (${collectionDisplayName(sticker.collection)})`);
   button.append(stickerImage(sticker.id, sticker.description, "", true));
-  if (!isProtected) {
-    const del = document.createElement("span");
-    del.className = "sticker-del-badge";
-    del.dataset.deleteSticker = sticker.id;
-    del.setAttribute("role", "button");
-    del.setAttribute("aria-label", t("stickers.deleteOneAria", { desc: sticker.description }));
-    del.title = t("stickers.deleteOneTitle");
-    del.textContent = "×";
-    button.append(del);
-  }
   button.addEventListener("pointerenter", () => updateSheetCaption(sticker));
   button.addEventListener("focus", () => updateSheetCaption(sticker));
-  return button;
+  if (protectedSticker) return button;
+  const entry = document.createElement("div");
+  entry.className = "sheet-entry";
+  const remove = document.createElement("button");
+  remove.type = "button";
+  remove.hidden = sheetManageBar.hidden;
+  remove.className = "sticker-del-badge";
+  remove.setAttribute("aria-controls", "sheet-manage-bar");
+  remove.setAttribute("aria-label", t("stickers.deleteOneAria", { desc: sticker.description || sticker.id }));
+  remove.title = t("stickers.deleteOneTitle");
+  remove.append(contextIcon("remove"));
+  remove.addEventListener("click", () => requestStickerDelete(remove, sticker.id));
+  entry.append(button, remove);
+  return entry;
 }
 
-function appendDrawerBatch() {
+function appendDrawerBatch(count = DRAWER_PAGE_SIZE) {
   drawer.querySelector(".drawer-more")?.remove();
-  const next = drawerItems.slice(drawerRenderedCount, drawerRenderedCount + DRAWER_PAGE_SIZE);
+  const next = drawerItems.slice(drawerRenderedCount, drawerRenderedCount + count);
   for (const sticker of next) drawer.append(createDrawerChoice(sticker));
   drawerRenderedCount += next.length;
   const remaining = drawerItems.length - drawerRenderedCount;
@@ -2974,134 +3193,121 @@ function appendDrawerBatch() {
 }
 
 function setDrawerOpen(open) {
-  stickerSheet.hidden = !open;
+  if (open !== stickerSheet.hidden) return;
   stickersButton.setAttribute("aria-expanded", String(open));
-  if (!open) {
+  if (open) {
     sheetSearch.value = "";
-    setManageMode(false);
-    return;
+    setSheetMode("browse");
+  } else {
+    if (stickerSheet.contains(document.activeElement)) stickersButton.focus({ preventScroll: true });
+    if (pendingStickerDelete) resetStickerDelete();
   }
-  renderStickerSheet();
+  stickerSheet.hidden = !open;
+  syncPickerSurface();
+  if (open) renderStickerSheet();
 }
 
-async function openStickerEditor(stickerId) {
+function openStickerEditor(stickerId) {
   const current = catalog.get(stickerId);
   if (!current || isProtectedSticker(current)) return;
   editingStickerId = stickerId;
-  if (!sheetEditor) return;
+  setSheetMode("edit");
+  const preview = document.getElementById("sheet-edit-preview");
+  if (preview.firstElementChild) stickerObserver.unobserve(preview.firstElementChild);
+  preview.replaceChildren(stickerImage(stickerId, current.description, "", true));
   sheetEditDesc.value = current.description || "";
-  sheetEditCollection.value = current.collection || "";
-  sheetEditTags.value = Array.isArray(current.tags) ? current.tags.join(", ") : "";
-  sheetEditor.hidden = false;
-  try {
-    const { structuredContent } = await callTool("chat_get_sticker", { action: "details", sticker_id: stickerId });
-    if (editingStickerId !== stickerId) return;
-    const detail = structuredContent?.sticker;
-    if (detail) {
-      sheetEditDesc.value = detail.description || "";
-      sheetEditCollection.value = detail.collection || "";
-      sheetEditTags.value = Array.isArray(detail.tags) ? detail.tags.join(", ") : "";
-    }
-  } catch { /* keep cached values */ }
+  sheetEditCollection.value = current.collection;
+  sheetEditTags.value = (current.tags || []).join(", ");
+  sheetEditDesc.focus({ preventScroll: true });
+}
+
+function closeStickerEditor() {
+  const id = editingStickerId;
+  setSheetMode("manage");
+  const button = [...drawer.querySelectorAll(".sticker-choice")].find(item => item.dataset.stickerId === id);
+  (button || sheetManageToggle).focus({ preventScroll: true });
 }
 
 async function saveStickerEditor() {
-  if (!editingStickerId) return;
+  if (!editingStickerId || sheetEditor.disabled) return;
+  if (pendingStickerDelete) resetStickerDelete();
   const stickerId = editingStickerId;
   const description = sheetEditDesc.value.trim();
   const collectionName = sheetEditCollection.value.trim();
   const tags = sheetEditTags.value.split(/[,，]/).map(item => item.trim()).filter(Boolean);
-  sheetEditSave.disabled = true;
+  sheetEditor.disabled = true;
   try {
     const args = { action: "update", sticker_id: stickerId, description, tags };
     if (collectionName) args.collection_name = collectionName;
     const { structuredContent } = await callTool("chat_get_sticker", args);
     const updated = structuredContent?.sticker;
     if (updated) {
+      if (editingStickerId === stickerId && updated.collection && updated.collection !== catalog.get(stickerId)?.collection) {
+        activeCollection = updated.collection;
+      }
       catalog.set(stickerId, updated);
-      activeCollection = updated.collection || activeCollection;
       renderStickerSuggestions();
     }
-    closeStickerEditor();
-    renderStickerSheet();
+    if (editingStickerId === stickerId) setSheetMode("manage");
+    renderStickerSheet({ keepPosition: true });
     showSheetToast(t("stickers.updateDone"));
   } catch (error) {
     showSheetToast(error.message || t("stickers.updateFailed"), "error");
   } finally {
-    sheetEditSave.disabled = false;
+    sheetEditor.disabled = false;
   }
 }
 
-async function deleteSingleSticker(stickerId) {
-  const current = catalog.get(stickerId);
-  if (!current || isProtectedSticker(current)) return;
-  try {
-    await callTool("chat_get_sticker", { action: "delete_sticker", sticker_id: stickerId });
-    catalog.delete(stickerId);
-    renderStickerSuggestions();
-    stickerCache.delete(stickerId);
-    stickerThumbCache.delete(stickerId);
-    if (editingStickerId === stickerId) closeStickerEditor();
-    renderStickerSheet();
-    showSheetToast(t("stickers.deleteDone"));
-  } catch (error) {
-    showSheetToast(error.message || t("stickers.deleteFailed"), "error");
-  }
-}
-
-async function deleteActiveCollection() {
-  const key = activeCollectionKey();
+async function confirmStickerDelete() {
+  if (!pendingStickerDelete || sheetEditor.disabled || stickersButton.disabled) return;
+  const { request } = pendingStickerDelete;
+  const pack = request.action === "delete_collection";
   const name = activeCollection;
-  if (!key) return;
-  sheetDeleteCollectionConfirm.disabled = true;
+  sheetDeleteConfirm.disabled = sheetDeleteCancel.disabled = sheetEditor.disabled = true;
   try {
-    const { structuredContent } = await callTool("chat_get_sticker", {
-      action: "delete_collection", collection_key: key, confirm: true,
-    });
-    const removed = structuredContent?.removed_ids || [];
+    const { structuredContent } = await callTool("chat_get_sticker", request);
+    const removed = structuredContent?.removed_ids;
+    if (!Array.isArray(removed) || !removed.length || (pack
+      ? structuredContent.removed_collection_key !== request.collection_key
+      : removed.length !== 1 || removed[0] !== request.sticker_id)) {
+      throw new Error(t("stickers.deleteUnconfirmed"));
+    }
     for (const id of removed) {
       catalog.delete(id);
       stickerCache.delete(id);
       stickerThumbCache.delete(id);
     }
     renderStickerSuggestions();
-    closeStickerEditor();
-    activeCollection = ALL_STICKERS;
-    renderStickerSheet();
-    showSheetToast(t("stickers.deleteCollectionDone", { name, count: removed.length }));
+    if (removed.includes(editingStickerId)) setSheetMode("manage");
+    renderStickerSheet({ keepPosition: true });
+    showSheetToast(pack ? t("stickers.deleteCollectionDone", { name, count: removed.length }) : t("stickers.deleteDone"));
   } catch (error) {
-    showSheetToast(error.message || t("stickers.deleteCollectionFailed"), "error");
+    showSheetToast(error.message || t(pack ? "stickers.deleteCollectionFailed" : "stickers.deleteFailed"), "error");
   } finally {
-    sheetDeleteCollectionConfirm.disabled = false;
-    resetDeleteCollectionConfirm();
+    sheetDeleteConfirm.disabled = sheetDeleteCancel.disabled = sheetEditor.disabled = false;
+    if (pendingStickerDelete) resetStickerDelete(true);
   }
 }
 
 async function importStickers(kind) {
   if (sheetImport.disabled || stickersButton.disabled) return;
   sheetImport.disabled = true;
-  sheetImportStatus.hidden = false;
-  sheetImportStatus.dataset.tone = "info";
-  sheetImportStatus.textContent = t("stickers.importChoosing");
   showSheetToast(kind === "sticker_folder" ? t("stickers.importOpeningFolder") : t("stickers.importOpeningImages"), "info", 0);
   try {
     const { structuredContent: result } = await callTool("chat_pick_reference", {
       kind, collection: sheetImportCollection.value.trim(), tags: sheetImportTags.value.trim(),
     }, { timeout: 300_000 });
-    if (result?.cancelled || !result?.stickers) {
-      sheetImportStatus.hidden = true;
-      if (sheetToast) sheetToast.hidden = true;
+    if (result?.cancelled) {
+      sheetToast.hidden = true;
       return;
     }
-    if (result.added) {
-      const destName = result.collection_name
-        || (result.collections?.length === 1
-          ? (typeof result.collections[0] === "string" ? result.collections[0] : result.collections[0]?.collection_name)
-          : "");
-      activeCollection = destName || ALL_STICKERS;
+    if (!result?.stickers) throw new Error(t("stickers.importFailed"));
+    if (result.added && !sheetImport.hidden) {
+      activeCollection = result.collection_name || (result.collections.length === 1 ? result.collections[0] : ALL_STICKERS);
+      sheetSearch.value = "";
+      setSheetMode("browse");
     }
     applyStickerCatalog(result.stickers);
-    sheetImportStatus.textContent = t("stickers.importStatusCount", { added: result.added, skipped: result.skipped });
     const targetLabel = result.collection_name ? t("stickers.importTargetCol", { name: result.collection_name }) : "";
     const skippedLabel = result.skipped ? t("stickers.importToastSkipped", { skipped: result.skipped }) : "";
     showSheetToast(
@@ -3111,10 +3317,7 @@ async function importStickers(kind) {
       result.added > 0 ? "info" : "error",
     );
   } catch (error) {
-    const msg = error.message || t("stickers.importFailed");
-    sheetImportStatus.dataset.tone = "error";
-    sheetImportStatus.textContent = msg;
-    showSheetToast(msg, "error");
+    showSheetToast(error.message || t("stickers.importFailed"), "error");
   } finally {
     sheetImport.disabled = false;
   }
@@ -3292,11 +3495,6 @@ function withAssistantReactions(reactions, additions) {
   return Array.from(badges.values());
 }
 
-function setReactionChoiceActive(button, active) {
-  button.setAttribute("aria-pressed", String(active));
-  button.dataset.active = String(active);
-}
-
 function makeRecallButton(label, recall) {
   const button = document.createElement("button");
   button.type = "button";
@@ -3367,13 +3565,11 @@ function updateReactions(row, reactions) {
     }
     badges.append(group);
   }
-  if (activeMenu?.row === row && messageMenu.dataset.mode === "reaction") {
+  if (activeMenu?.menu === messageMenu && activeMenu.row === row) {
     const activeIds = userReactionIds(reactions);
     for (const choices of [quickStickers, reactionDrawer]) {
       for (const button of choices.children) {
-        if (catalog.get(button.dataset.stickerId)?.feedback?.mode !== "request") {
-          setReactionChoiceActive(button, activeIds.has(button.dataset.stickerId));
-        }
+        if (button.hasAttribute("aria-pressed")) button.setAttribute("aria-pressed", String(activeIds.has(button.dataset.stickerId)));
       }
     }
   }
@@ -3467,8 +3663,7 @@ async function saveMessageReactions(row, stickerIds, active = true) {
 }
 
 function fillReactionChoices(container, row, stickerIds) {
-  const activeIds = messageMenu.dataset.mode === "reaction"
-    ? userReactionIds(JSON.parse(row.dataset.reactions || "[]")) : null;
+  const activeIds = userReactionIds(JSON.parse(row.dataset.reactions || "[]"));
   for (const id of stickerIds) {
     const sticker = catalog.get(id);
     const button = document.createElement("button");
@@ -3477,7 +3672,7 @@ function fillReactionChoices(container, row, stickerIds) {
     button.dataset.stickerId = id;
     button.title = sticker.description;
     button.setAttribute("aria-label", sticker.feedback?.mode === "request" ? sticker.description : `${t("msg.reactionBtn")}: ${sticker.description}`);
-    if (activeIds && sticker.feedback?.mode !== "request") setReactionChoiceActive(button, activeIds.has(id));
+    if (sticker.feedback?.mode !== "request") button.setAttribute("aria-pressed", String(activeIds.has(id)));
     button.append(stickerImage(id, "", "", container === reactionDrawer));
     button.addEventListener("click", (event) => {
       if (activeMenu?.row !== row || !canReact(row)) return;
@@ -3490,8 +3685,7 @@ function fillReactionChoices(container, row, stickerIds) {
 
 function setReactionCollection(collection = "", row) {
   reactionSearch.value = "";
-  reactionSearch.hidden = !collection;
-  reactionDrawer.hidden = !collection;
+  reactionPanel.inert = !collection;
   reactionFeedbackButton.setAttribute("aria-expanded", String(collection === FEEDBACK_COLLECTION));
   reactionMoreButton.setAttribute("aria-expanded", String(collection === ALL_STICKERS));
   if (collection) {
@@ -3521,13 +3715,14 @@ function openMessageActions(row, trigger, mode, point) {
   closeMenu();
   const canReply = canQuote(row);
   replyButton.disabled = !canReply;
-  replyButton.textContent = t("msgMenu.reply");
-  copyButton.textContent = t("msgMenu.copy");
+  copyButton.querySelector("span").textContent = t("msgMenu.copy");
+  delete copyButton.dataset.copied;
   for (const image of quickStickers.querySelectorAll("img")) stickerObserver.unobserve(image);
   quickStickers.replaceChildren();
   const canChooseSticker = canReact(row) && catalog.size > 0;
   quickStickers.hidden = !canChooseSticker;
   if (mode === "reaction" && !canChooseSticker) return;
+  setReactionCollection();
   messageMenu.dataset.mode = mode;
   if (mode === "context") messages.dataset.contextMenu = "true";
   refreshFavoriteMenu(row);
@@ -3551,7 +3746,19 @@ function openMessageActions(row, trigger, mode, point) {
   }
   openMenu(messageMenu, trigger, { point, row });
   const firstStickerAction = reactionFeedbackButton.hidden ? quickStickers.firstElementChild : reactionFeedbackButton;
-  (firstStickerAction ?? (canReply ? replyButton : copyButton)).focus?.({ preventScroll: true });
+  const firstAction = mode === "reaction" ? firstStickerAction : canReply ? replyButton : copyButton;
+  firstAction?.focus({ preventScroll: true });
+}
+
+async function copyPanelValue(button, value) {
+  const original = button.textContent;
+  button.disabled = true;
+  const copied = await writeClipboard(value, button.closest("dialog"));
+  button.textContent = t(copied ? "settings.copied" : "favorites.copyFailed");
+  setTimeout(() => {
+    button.textContent = button.dataset.i18n ? t(button.dataset.i18n) : original;
+    button.disabled = false;
+  }, 1500);
 }
 
 async function writeClipboard(content, parent) {
@@ -3582,7 +3789,8 @@ async function copyMessage(row, button, current = activeMenu, restoreFocus = fal
   const copied = await writeClipboard(messageContent(message), current?.menu ?? row);
   if (current) {
     if (activeMenu !== current) return;
-    button.textContent = copied ? t("msgMenu.copied") : t("msgMenu.copyFailed");
+    button.dataset.copied = String(copied);
+    button.querySelector("span").textContent = t(copied ? "msgMenu.copied" : "msgMenu.copyFailed");
     button.focus?.();
   } else {
     button.title = copied ? t("msgMenu.copied") : t("msgMenu.copyFailed");
@@ -3625,7 +3833,7 @@ function findFavorite(item) {
 function refreshFavoriteMenu(row = activeMenu?.row) {
   const favorite = row?.parentNode === messages && findFavorite(favoriteItem(row));
   favoriteButton.dataset.favorited = String(Boolean(favorite));
-  favoriteButton.textContent = favorite ? t("msgMenu.unfavorite") : t("msgMenu.favorite");
+  favoriteButton.querySelector("span").textContent = t(favorite ? "msgMenu.unfavorite" : "msgMenu.favorite");
   favoriteButton.disabled = !canUseFavorites() || favoritesBusy || row?.parentNode !== messages;
 }
 
@@ -4334,7 +4542,7 @@ function buildMessageBody(row, message) {
     button.className = "glass-icon";
     button.title = label;
     button.setAttribute("aria-label", label);
-    button.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${MESSAGE_ICONS[key]}</svg>`;
+    button.append(contextIcon(key));
     tools.append(button);
     return button;
   }
@@ -4381,7 +4589,7 @@ function buildMessageBody(row, message) {
   favMark.title = t("favorites.marked");
   favMark.setAttribute("aria-label", t("favorites.marked"));
   favMark.hidden = true;
-  favMark.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4Z"/></svg>';
+  favMark.append(contextIcon("favorite"));
   strip.append(badges, favMark);
   if (message.sender === "user") {
     const foot = document.createElement("div");
@@ -4546,7 +4754,7 @@ function applyStickerCatalog(stickers) {
   catalog = new Map(stickers.map(item => [item.id, item]));
   renderQuote();
   renderStickerSuggestions();
-  if (messageMenu.dataset.mode === "reaction") closeMenu(true);
+  if (activeMenu?.menu === messageMenu && messageMenu.dataset.mode === "reaction") closeMenu(true);
   if (!stickerSheet.hidden) renderStickerSheet();
 }
 
@@ -4593,7 +4801,7 @@ async function loadChildThread() {
     if (signal.aborted || !childThread.open) return;
     childThreadStatus.textContent = isMissingTool(error, tool)
       ? t("child.restartMcp")
-      : t("child.readFailed");
+      : error.message || t("child.readFailed");
     childThreadRetry.hidden = false;
   } finally {
     if (childThreadRequest === request) childThreadRequest = undefined;
@@ -5344,32 +5552,80 @@ async function pickProject() {
   status.setAttribute("role", "status");
   status.textContent = t("codexProjects.loading");
   const draft = composerDraft;
-  projectMenu.replaceChildren(status);
+  const results = document.createElement("div");
+  results.className = "project-results";
+  results.append(status);
+  projectMenu.replaceChildren(results);
   openMenu(projectMenu, plusButton);
   projectMenu.focus?.({ preventScroll: true });
   const menu = activeMenu;
   const isCurrent = () => activeMenu === menu && composerDraft === draft && !plusButton.disabled;
+  menu.request = new AbortController();
   const tool = "chat_list_projects";
   try {
-    const { structuredContent: { projects } } = await callTool(tool, {}, { timeout: 65_000 });
+    const { structuredContent: { projects } } = await callTool(tool, {}, { timeout: 65_000, signal: menu.request.signal });
     if (!isCurrent()) return;
-    const options = projects.flatMap(({ name, roots }) => roots.map(path => contextMenuOption(name, path, () => {
-      if (!isCurrent()) return;
-      closeMenu(true);
-      if (!draft.attachments.some(item => item.path === path && item.referenceKind === "project")) {
+    const options = projects.flatMap(({ name, roots }) => roots.map(path => {
+      const option = contextMenuOption(name, path, () => {
+        if (!isCurrent() || draft.attachments.some(item => item.path === path && item.referenceKind === "project")) return;
+        closeMenu(true);
         addAttachments([{ name, path, referenceKind: "project" }]);
-      }
-    })));
-    if (options.length) projectMenu.replaceChildren(...options);
-    else status.textContent = t("codexProjects.empty");
+      }, contextIcon("project"));
+      option.disabled = draft.attachments.some(item => item.path === path && item.referenceKind === "project");
+      if (option.disabled) option.title = t("codexProjects.attached");
+      return option;
+    }));
+    if (options.length) {
+      const search = document.createElement("input");
+      search.type = "search";
+      search.className = "panel-search";
+      search.placeholder = t("codexProjects.search");
+      search.setAttribute("aria-label", search.placeholder);
+      search.addEventListener("input", () => {
+        const tokens = search.value.trim().toLocaleLowerCase().split(/\s+/);
+        for (const option of options) {
+          const text = option.textContent.toLocaleLowerCase();
+          option.hidden = !tokens.every(token => text.includes(token));
+        }
+        status.hidden = options.some(option => !option.hidden);
+        results.scrollTop = 0;
+      });
+      status.hidden = true;
+      status.textContent = t("codexProjects.noMatch");
+      results.append(...options);
+      projectMenu.replaceChildren(search, results);
+      if (document.activeElement === projectMenu) search.focus({ preventScroll: true });
+    } else {
+      status.textContent = t("codexProjects.empty");
+    }
   } catch (error) {
     if (!isCurrent()) return;
     status.textContent = isMissingTool(error, tool)
       ? t("codexProjects.restart")
       : error.message || t("codexProjects.failed");
   }
-  positionMenu(menu);
+  const folder = contextMenuOption(t("codexProjects.chooseFolder"), "", () => {
+    if (isCurrent()) void pickReference("folder");
+  }, contextIcon("folder"));
+  folder.className = "choose-project-folder";
+  projectMenu.append(folder);
 }
+
+projectMenu.addEventListener("keydown", event => {
+  if (event.isComposing) return;
+  const choices = [...projectMenu.querySelectorAll("input, button:enabled:not([hidden])")];
+  const current = choices.indexOf(event.target);
+  if (event.key === "Enter" && event.target.matches("input")) {
+    event.preventDefault();
+    const matches = choices.filter(el => el.matches("button:not(.choose-project-folder)"));
+    if (matches.length === 1) matches[0].click();
+    else matches[0]?.focus();
+  } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    event.preventDefault();
+    const next = current + (event.key === "ArrowDown" ? 1 : -1);
+    choices[(next + choices.length) % choices.length]?.focus();
+  }
+});
 
 function contextIcon(name) {
   const svgNamespace = "http://www.w3.org/2000/svg";
@@ -5442,7 +5698,7 @@ function chooseComposerOption(menu, option) {
   updateSendButton();
 }
 
-function renderComposerOptions(menu, token) {
+function renderComposerOptions(menu, token, paging = false) {
   const { kind } = menu;
   const query = token.query.toLowerCase();
   const options = menu.options ?? [];
@@ -5457,12 +5713,16 @@ function renderComposerOptions(menu, token) {
     }
     return contextMenuOption(name, detail, () => chooseComposerOption(menu, option), composerIcon(option.logo, fallback));
   });
-  if (menu.nextPageToken && !menu.request) {
-    rows.push(contextMenuOption(t("contextMenu.loadMore"), "", () => {
+  if (menu.nextPageToken) {
+    const label = menu.request ? t("contextMenu.loading", { subject: composerOptionsLabel(kind) }) : t("contextMenu.loadMore");
+    const more = contextMenuOption(label, "", () => {
       if (activeMenu === menu && !menu.request && composerOptionToken()?.query === menu.query) {
+        menu.index = options.length;
         requestComposerOptions(menu, token, menu.nextPageToken);
       }
-    }, contextIcon("drive")));
+    }, contextIcon("drive"));
+    more.disabled = Boolean(menu.request);
+    rows.push(more);
   }
   const hasOptions = rows.length > 0;
   rows.forEach((row, index) => {
@@ -5470,7 +5730,7 @@ function renderComposerOptions(menu, token) {
     row.tabIndex = -1;
     row.setAttribute("role", "option");
   });
-  if (!hasOptions || menu.error || (kind === "drive" && menu.request)) {
+  if (!hasOptions || menu.error) {
     const status = document.createElement("p");
     status.className = "hint";
     status.setAttribute("role", "status");
@@ -5478,10 +5738,12 @@ function renderComposerOptions(menu, token) {
     status.textContent = menu.error || (menu.request ? t("contextMenu.loading", { subject }) : t("contextMenu.empty", { subject }));
     rows.push(status);
   }
+  // Keep "Load more" selected while pending, then select the first file in its place.
+  const scrollTop = paging ? composerOptionsMenu.scrollTop : 0;
   composerOptionsMenu.replaceChildren(...rows);
-  if (hasOptions) setComposerOptionSelection(menu, 0);
+  composerOptionsMenu.scrollTop = scrollTop;
+  if (hasOptions) setComposerOptionSelection(menu, paging ? Math.min(menu.index, rows.length - 1) : 0, paging);
   else input.removeAttribute("aria-activedescendant");
-  positionMenu(menu);
 }
 
 function requestComposerOptions(menu, token, pageToken = "", delay = 0) {
@@ -5495,7 +5757,7 @@ function requestComposerOptions(menu, token, pageToken = "", delay = 0) {
     menu.options = undefined;
     menu.nextPageToken = "";
   }
-  renderComposerOptions(menu, token);
+  renderComposerOptions(menu, token, Boolean(pageToken));
 
   const load = async () => {
     const tool = "chat_composer_options";
@@ -5520,7 +5782,9 @@ function requestComposerOptions(menu, token, pageToken = "", delay = 0) {
       if (activeMenu === menu && menu.request === request) {
         menu.request = undefined;
         const current = composerOptionToken();
-        if (current?.kind === kind && (kind !== "drive" || current.query === menu.query)) renderComposerOptions(menu, current);
+        if (current?.kind === kind && (kind !== "drive" || current.query === menu.query)) {
+          renderComposerOptions(menu, current, Boolean(pageToken));
+        }
       }
     }
   };
@@ -6247,31 +6511,25 @@ function submitComposer() {
   for (const item of stickers) sendMessage("", item.stickerId);
 }
 sendButton.addEventListener("click", submitComposer);
-stickersButton.addEventListener("click", () => {
+stickersButton.addEventListener("click", event => {
   closeMenu();
   setDrawerOpen(stickerSheet.hidden);
+  if (!event.detail && !stickerSheet.hidden) sheetSearch.focus({ preventScroll: true });
 });
 sheetClose.addEventListener("click", () => setDrawerOpen(false));
 sheetSearch.addEventListener("input", event => {
   if (!event.isComposing) renderStickerGrid();
 });
 sheetSearch.addEventListener("compositionend", renderStickerGrid);
-sheetImportToggle.addEventListener("click", () => {
-  sheetImport.hidden = !sheetImport.hidden;
-  sheetImportToggle.setAttribute("aria-expanded", String(!sheetImport.hidden));
-});
-sheetManageToggle?.addEventListener("click", () => setManageMode(!sheetManageMode));
-sheetToastClose?.addEventListener("click", () => { sheetToast.hidden = true; });
-sheetDeleteCollection?.addEventListener("click", () => {
-  sheetDeleteCollection.hidden = true;
-  sheetDeleteCollectionConfirm.hidden = false;
-  sheetDeleteCollectionCancel.hidden = false;
-});
-sheetDeleteCollectionCancel?.addEventListener("click", () => resetDeleteCollectionConfirm());
-sheetDeleteCollectionConfirm?.addEventListener("click", () => void deleteActiveCollection());
-sheetEditSave?.addEventListener("click", () => void saveStickerEditor());
-sheetEditCancel?.addEventListener("click", () => closeStickerEditor());
-sheetEditDelete?.addEventListener("click", () => { if (editingStickerId) void deleteSingleSticker(editingStickerId); });
+sheetImportToggle.addEventListener("click", () => setSheetMode(sheetImport.hidden ? "import" : "browse"));
+sheetManageToggle.addEventListener("click", () => setSheetMode(sheetManageBar.hidden ? "manage" : "browse"));
+sheetToastClose.addEventListener("click", () => { sheetToast.hidden = true; });
+sheetDeleteCollection.addEventListener("click", () => requestStickerDelete(sheetDeleteCollection));
+sheetDeleteCancel.addEventListener("click", () => resetStickerDelete(true));
+sheetDeleteConfirm.addEventListener("click", () => void confirmStickerDelete());
+sheetEditSave.addEventListener("click", () => void saveStickerEditor());
+sheetEditCancel.addEventListener("click", closeStickerEditor);
+sheetEditDelete.addEventListener("click", () => requestStickerDelete(sheetEditDelete, editingStickerId));
 document.getElementById("sheet-import-images").addEventListener("click", () => void importStickers("sticker_images"));
 document.getElementById("sheet-import-folder").addEventListener("click", () => void importStickers("sticker_folder"));
 drawer.addEventListener("scroll", () => {
@@ -6281,35 +6539,29 @@ drawer.addEventListener("scroll", () => {
   }
 });
 drawer.addEventListener("pointerleave", () => updateSheetCaption(null));
-sheetTabs.addEventListener("wheel", (event) => {
-  if (sheetTabs.scrollWidth <= sheetTabs.clientWidth) return;
-  const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
-  if (!delta) return;
+sheetTabs.addEventListener("wheel", event => {
+  if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaX) >= Math.abs(event.deltaY)
+      || sheetTabs.scrollWidth <= sheetTabs.clientWidth) return;
+  const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? sheetTabs.clientWidth : 1;
+  sheetTabs.scrollLeft += event.deltaY * unit;
   event.preventDefault();
-  sheetTabs.scrollLeft += delta;
-  updateSheetTabsOverflow();
 }, { passive: false });
-sheetTabs.addEventListener("scroll", updateSheetTabsOverflow, { passive: true });
-sheetTabsPrev?.addEventListener("click", () => {
-  sheetTabs.scrollBy?.({ left: -120, behavior: "smooth" });
+sheetTabs.addEventListener("keydown", event => {
+  const tabs = [...sheetTabs.children];
+  const index = tabs.indexOf(event.target);
+  if (index < 0) return;
+  const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: tabs.length - 1 }[event.key];
+  if (next === undefined) return;
+  event.preventDefault();
+  const tab = tabs[(next + tabs.length) % tabs.length];
+  tab.click();
+  tab.focus({ preventScroll: true });
 });
-sheetTabsNext?.addEventListener("click", () => {
-  sheetTabs.scrollBy?.({ left: 120, behavior: "smooth" });
-});
-if (typeof ResizeObserver === "function") {
-  new ResizeObserver(updateSheetTabsOverflow).observe(sheetTabs);
-}
-drawer.addEventListener("click", (event) => {
-  const delId = event.target.closest?.(".sticker-del-badge")?.dataset.deleteSticker;
-  if (delId) {
-    event.stopPropagation();
-    void deleteSingleSticker(delId);
-    return;
-  }
+drawer.addEventListener("click", event => {
   const id = event.target.closest("button")?.dataset.stickerId;
   if (!id) return;
-  if (sheetManageMode) {
-    void openStickerEditor(id);
+  if (!sheetManageBar.hidden) {
+    openStickerEditor(id);
     return;
   }
   if (!catalog.get(id)?.feedback) return sendMessage("", id);
@@ -6339,21 +6591,54 @@ senderSettingsShortcut.addEventListener("click", () => openSettings(senderSettin
 senderToggle.addEventListener("change", () => {
   if (settingsDialog.open && !senderToggle.disabled) void changeSenderSettings(senderToggle.checked);
 });
-workflowSettings.addEventListener("toggle", () => {
-  if (workflowSettings.open && workflowFields.disabled) void editWorkflow();
+for (const tab of settingsTabs) {
+  tab.addEventListener("click", () => selectSettingsTab(tab));
+  tab.addEventListener("keydown", event => {
+    const index = settingsTabs.indexOf(tab);
+    const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: settingsTabs.length - 1 }[event.key];
+    if (next === undefined) return;
+    event.preventDefault();
+    const destination = settingsTabs[(next + settingsTabs.length) % settingsTabs.length];
+    selectSettingsTab(destination);
+    destination.focus();
+  });
+}
+workflowSettings.addEventListener("submit", event => {
+  event.preventDefault();
+  if (!workflowSave.disabled) void editWorkflow(true);
 });
-document.getElementById("workflow-save").addEventListener("click", () => void editWorkflow(true));
-document.getElementById("workflow-restore").addEventListener("click", () => {
+workflowSettings.addEventListener("input", updateWorkflowControls);
+workflowContextLimit.addEventListener("invalid", () => expandInstruction(false));
+workflowSettings.addEventListener("reset", () => queueMicrotask(updateWorkflowControls));
+workflowRestore.addEventListener("click", () => {
   workflowInstruction.value = workflowDefault;
+  updateWorkflowControls();
+  workflowInstruction.focus();
 });
-runtimeSettings.addEventListener("toggle", () => {
-  if (runtimeSettings.open) void editRuntime();
+workflowExpand.addEventListener("click", () => {
+  const expanded = workflowExpand.getAttribute("aria-expanded") !== "true";
+  expandInstruction(expanded);
+  if (expanded) workflowInstruction.focus({ preventScroll: true });
 });
-document.getElementById("runtime-refresh").addEventListener("click", () => void editRuntime());
-document.getElementById("runtime-save").addEventListener("click", () => void editRuntime(true));
-document.getElementById("runtime-copy-setup").addEventListener("click", () => {
-  void writeClipboard(runtimeSetupCommand.textContent, settingsDialog);
+document.getElementById("runtime-refresh").addEventListener("click", () => void editRuntime(false, true));
+runtimeCodexExe.addEventListener("input", () => {
+  document.getElementById("runtime-codex-detected").textContent = "";
+  displayCodexProbe({});
+  updateRuntimeDraft();
 });
+runtimeCodexExe.addEventListener("keydown", event => {
+  if (event.key === "Enter" && !event.isComposing) {
+    event.preventDefault();
+    void editRuntime(false, true);
+  }
+});
+runtimeSave.addEventListener("click", () => void editRuntime(true));
+for (const button of runtimeSettings.querySelectorAll("[data-copy]")) {
+  button.addEventListener("click", async () => {
+    const command = document.getElementById(button.dataset.copy).textContent;
+    await copyPanelValue(button, command);
+  });
+}
 languageChoices?.addEventListener("click", event => {
   const next = event.target.closest("button")?.dataset.language;
   if (!next || next === getLanguagePref()) return;
@@ -6471,7 +6756,10 @@ moreButton.addEventListener("click", event => {
   event.preventDefault();
   const wasOpen = activeMenu?.menu === moreMenu;
   closeMenu(wasOpen);
-  if (!wasOpen) openMenu(moreMenu, moreButton);
+  if (!wasOpen) {
+    openMenu(moreMenu, moreButton);
+    if (!event.detail) moreMenu.querySelector("button:enabled")?.focus({ preventScroll: true });
+  }
 });
 plusButton.addEventListener("click", event => {
   event.preventDefault();
@@ -6481,6 +6769,7 @@ plusButton.addEventListener("click", event => {
   if (wasOpen) return;
   setDrawerOpen(false);
   openMenu(plusMenu, plusButton);
+  if (!event.detail) plusMenu.querySelector("button:enabled")?.focus({ preventScroll: true });
 });
 document.getElementById("attach-file").addEventListener("click", () => {
   if (attachmentPicker.disabled) return;
@@ -6569,18 +6858,17 @@ selectionRecall.addEventListener("click", () => {
 });
 document.getElementById("selection-cancel").addEventListener("click", exitSelection);
 for (const [button, collection] of [[reactionFeedbackButton, FEEDBACK_COLLECTION], [reactionMoreButton, ALL_STICKERS]]) {
-  button.addEventListener("click", () => {
+  button.addEventListener("click", event => {
     if (activeMenu?.menu !== messageMenu || button.hidden) return;
     const next = button.getAttribute("aria-expanded") === "true" ? "" : collection;
     setReactionCollection(next, activeMenu.row);
-    positionMenu(activeMenu);
+    if (next && !event.detail) reactionSearch.focus({ preventScroll: true });
   });
 }
 function filterReactionDrawer() {
-  if (activeMenu?.menu !== messageMenu || reactionSearch.hidden) return;
+  if (activeMenu?.menu !== messageMenu || reactionPanel.inert) return;
   const collection = reactionFeedbackButton.getAttribute("aria-expanded") === "true" ? FEEDBACK_COLLECTION : ALL_STICKERS;
   renderReactionDrawer(collection, activeMenu.row);
-  positionMenu(activeMenu);
 }
 reactionSearch.addEventListener("input", event => {
   if (!event.isComposing) filterReactionDrawer();
@@ -6598,6 +6886,9 @@ for (const menu of [moreMenu, plusMenu, projectMenu, composerOptionsMenu, messag
   });
 }
 document.addEventListener("pointerdown", event => {
+  if (!stickerSheet.hidden && !stickerSheet.contains(event.target) && !stickersButton.contains(event.target)) {
+    setDrawerOpen(false);
+  }
   if (!favoritesPanel.hidden && !favoritesPanel.contains(event.target) && !favoritesButton.contains(event.target)) {
     closeFavoritesPanel();
   }
@@ -6608,8 +6899,20 @@ document.addEventListener("pointerdown", event => {
   }
 });
 document.addEventListener("keydown", event => {
-  if (event.key !== "Escape" || event.defaultPrevented || childThread.open) return;
-  if (!favoritesPanel.hidden) {
+  if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || panelCovered()) return;
+  if (activeMenu) {
+    event.preventDefault();
+    closeMenu(true);
+  } else if (!stickerSheet.hidden) {
+    event.preventDefault();
+    if (pendingStickerDelete && !sheetDeleteCancel.disabled) resetStickerDelete(true);
+    else if (!sheetEditor.hidden) closeStickerEditor();
+    else if (!sheetImport.hidden || !sheetManageBar.hidden) setSheetMode("browse");
+    else if (sheetSearch.value) {
+      sheetSearch.value = "";
+      renderStickerGrid();
+    } else setDrawerOpen(false);
+  } else if (!favoritesPanel.hidden) {
     event.preventDefault();
     closeFavoritesPanel(true);
   } else if (!conversationPanel.hidden) {
@@ -6619,9 +6922,6 @@ document.addEventListener("keydown", event => {
   } else if (messages.dataset.selecting) {
     event.preventDefault();
     exitSelection();
-  } else if (activeMenu && !activeMenu.menu.showPopover) {
-    event.preventDefault();
-    closeMenu(true);
   }
 });
 const motionPreference = window.matchMedia?.("(prefers-reduced-motion: reduce)");
@@ -6665,17 +6965,32 @@ let smoothScrollController = { cancel() {} };
 
 try {
   let viewportHeight = thread.clientHeight;
-  const turnResizeObserver = new ResizeObserver(() => {
+  const turnResizeObserver = new ResizeObserver(entries => {
     const height = thread.clientHeight;
     const contentHeight = thread.scrollHeight;
     if (height < viewportHeight && thread.scrollTop >= contentHeight - viewportHeight - 2) {
       thread.scrollTop = Math.max(0, contentHeight - height);
+    }
+    if (height !== viewportHeight && (activeMenu?.trigger === input || activeMenu?.trigger === plusButton)) {
+      positionMenu(activeMenu);
+    }
+    if (entries.some(({ target }) => target !== messages)) {
+      const picker = !stickerSheet.hidden ? stickerSheet : activeMenu?.menu === plusMenu ? plusMenu : null;
+      const bounds = picker?.getBoundingClientRect();
+      if (bounds) {
+        const overlap = threadShell.getBoundingClientRect().bottom - bounds.top;
+        threadShell.style.setProperty("--picker-overlap", Math.max(0, overlap) + "px");
+      } else {
+        threadShell.style.removeProperty("--picker-overlap");
+      }
     }
     viewportHeight = height;
     scheduleTurnUpdate();
   });
   turnResizeObserver.observe(thread);
   turnResizeObserver.observe(messages);
+  turnResizeObserver.observe(plusMenu);
+  turnResizeObserver.observe(stickerSheet);
 } catch {}
 try { attachTurnWave(); } catch {}
 try {

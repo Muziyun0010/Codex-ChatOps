@@ -11,7 +11,7 @@
 | `hooks/context_guard.py` | 同一个 PreInvocation 钩子应用人设和表情偏好，又按固定 200K 阈值警告计价；两者不应互为前置条件。 |
 | `chat-app/target_delivery.py`、`sidecars/chat-sender/sidecar.json` | 由宿主管理的文件事件投递者，调用 agentapi，并通过队列、文件锁处理跨会话消息、撤回及任务回执。此路径有实际用途，应保留宿主的启动/停止所有权。 |
 | `chat-app/codex_tasks.py`、`skills/codex-overseer/scripts/codex_app_server.py` | 派单的实时连接、审批对象和运行线程归当前 MCP 进程；关闭时回收连接；重启补查已经完成的原生轮次结果，不恢复执行。 |
-| `mcp_config.json`、`chat-app/requirements.txt` | 依赖系统 PATH 的 Python 与手动安装。安装后的源码、开发 checkout、可执行文件、依赖环境和用户数据没有完整的更新边界。 |
+| `mcp_config.json`、`chat-app/launch.py`、`chat-app/runtime_paths.py` | 宿主从 PATH 启动 Python。安装源码、按解释器与清单隔离的运行库、用户数据各自独立。`--doctor` 和面板共享 Codex 路径解析与原生诊断。 |
 | `host_conversations.py`、`native_recall.py` | 依赖宿主内部服务及数据库。宿主升级引起的不兼容应局限在宿主适配边界，不能导致本地聊天记录被误清除。 |
 
 ## 目标责任归属
@@ -51,7 +51,11 @@ flowchart TD
 
 官方 [Build plugins](https://antigravity.google/docs/build-plugins/) 说明插件根目录会在更新时替换，持久化数据应使用 PLUGIN_DATA；[Sidecars](https://antigravity.google/docs/sidecars/) 说明后台进程由宿主启动、停止和重启。
 
-优先使用原生安装/更新流程。源码仓库保持可直接运行的前端产物，用户无需 Node/npm。已新增 `chat-app/launch.py`，MCP 与 Sidecar 在同一个 Python 进程内加载，不改变宿主父进程归属。`--setup` 显式安装依赖到按 Python ABI、系统、依赖清单区分的持久化目录，安装成功后才启用；固定当前直接依赖版本，已有系统依赖可继续使用。运行环境设置展示解释器、数据目录、依赖、当前服务任务数与后台投递状态，Codex 路径保存在 `PLUGIN_DATA/runtime.json`，供派单与技能脚本共同使用。Windows 的现有依赖启动已验证；全新独立安装和其他系统尚待实机验证。
+使用[原生插件安装流程](https://antigravity.google/docs/plugins/)，源码仓库附带构建好的面板。MCP 和 Sidecar 由宿主分别启动，各自在本进程内加载 `chat-app/launch.py`，保留宿主父进程和会话环境。`--setup` 将依赖装入持久化目录，按 Python ABI、平台和清单区分。启用前以 `-S` 校验入口导入、图像和压缩支持、面板产物。已有系统依赖可继续使用。
+
+`--doctor` 以非零退出码报告阻塞项，并区分投递开关和进程在线状态。`chatops_codex_info` 用 [App Server](https://learn.chatgpt.com/docs/app-server) 查登录、模型和推理档。查询项目时 Git 与 MCP 输入流隔离。设置页允许试连未保存的路径，通过 App Server 握手后才写入 `PLUGIN_DATA/runtime.json`。模型信息、诊断和审批的文本结果与结构化结果共享同一份数据。
+
+派单前核对 `thread/start` 或 `thread/resume` 返回的沙箱类型、审批策略和审批方。显式值不一致则终止，不发送 `turn/start`。项目名来自同一条连接。审计和卫星读取 `CODEX_HOME` 下的原生记录，按 [Codex 的压缩规则](https://github.com/openai/codex/blob/main/codex-rs/rollout/src/compression.rs) 优先读普通 JSONL，必要时读取同名 Zstandard 文件，增量位置始终按解压后的字节计。
 
 更新需要版本与数据格式检查、必要的一次性迁移和可验证的回退。不得在正在运行的任务中替换其代码或连接；更新时先检测活动任务，等待其结束或由用户中断。优先利用宿主的更新机制，不自行后台拉取执行任意远端脚本。源码、配置和数据备份/恢复分开处理。
 
@@ -64,7 +68,7 @@ flowchart TD
 | Codex App Server | 正在执行的任务所有者 | 一轮任务与其连接、审批、结束事件对应；结束后关闭自有进程；不能把别的 Codex 桌面会话误杀。 |
 | 语音 worker | 请求语音的服务 | 按需加载，空闲卸载，退出释放；不预启动独立驻留服务。 |
 
-任务执行仍由当前 MCP 进程持有，不要求跨进程重启继续运行，也不增加常驻任务守护进程。正常退出先禁止新派单，回收自有 Codex 连接，记录结果，再释放所有权锁。下次启动保留原有回执补查机制：对失去所有者的未结束记录，使用原生 thread/read 核对已经结束的轮次，恢复已有结果与回执；无法确认的任务标为结果未确认。不重新派单或续接运行。跨会话投递仍由宿主 Sidecar 管理。
+任务执行由当前 MCP 进程持有。正常退出先禁止新派单，回收自有 Codex 连接，记录结果，再释放所有权锁。启动时和运行中的 Sidecar 每隔约 15 秒检查失去所有者的任务，使用 `thread/read` 恢复可匹配的原生终态。续聊缺少轮次编号时不借用同线程其他轮次。无法确认的任务标为结果未确认，不重派。宿主查询在历史锁外进行，查询暂时失败只重试待提交的消息。上次中断的 `sending` 先转为 `unconfirmed`，等待原会话确认。
 
 ## 独立任务记录
 
@@ -84,3 +88,7 @@ flowchart TD
 关键验收场景：选择反重力原生回复时仍可派单和审批；缺少 Codex 时能明确诊断并查看历史与配置；禁用 Sidecar 后无残留投递进程；启用后能投递正确会话；更新不改用户人设与自定义工作流；宿主暂时不可达不删聊天；运行中的审批在断线后结束为结果未确认。以真实接口、实际交互与构建结果按风险验收，不维护独立自动化测试套件。
 
 当前默认协作行为保持原监工预设。工作流配置、hook、新启动入口、环境配置、Codex 原生连接初始化/退出以及临时旧记录迁移、清空聊天和独立任务回执已通过实际 MCP 验证。真实宿主上的完整迁移及独立安装尚待验收；更新前须结束任务并重载 MCP 和 Sidecar。后续每次实现先检查工作树，避免覆盖其他正在进行的改动。
+
+## 后续事项（暂缓）
+
+2026-12-12：评估让 ChatGPT 经本地执行器复用银狼的 Codex 调度、会话审计与任务事件能力。已通过现有脚本读取 Codex 项目列表，其他调度、审批及回执能力尚待验证和适配。当前不实施、不改变银狼面向反重力的产品范围。

@@ -31,6 +31,33 @@ FFMPEG = os.environ.get("FFMPEG_PATH") or shutil.which("ffmpeg") or "ffmpeg"
 CREATE_NO_WINDOW = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
 
 
+def load_pronunciations(runtime: Path) -> None:
+    """Register whole-phrase readings in the existing Chinese frontend."""
+    from text import chinese2
+    from text.g2pw.g2pw import pp_dict
+
+    default_path = Path(__file__).with_name("silverwolf-pronunciations.json")
+    local_path = Path(os.environ.get("SILVERWOLF_PRONUNCIATIONS") or
+                      runtime.parent / default_path.name)
+    entries = {}
+    for path in (default_path, local_path):
+        if path == local_path and path != default_path and not path.exists():
+            continue
+        data = json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(data, dict):
+            raise ValueError(f"Expected a pronunciation object in {path.name}")
+        for phrase, syllables in data.items():
+            if (not re.fullmatch(r"[\u4e00-\u9fa5]{2,}", phrase)
+                    or not isinstance(syllables, list) or len(syllables) != len(phrase)
+                    or any(not isinstance(s, str) or not re.fullmatch(r"[a-z]+[1-5]", s)
+                           or s[:-1] not in chinese2.pinyin_to_symbol_map for s in syllables)):
+                raise ValueError(f"Invalid whole-phrase pronunciation in {path.name}: {phrase!r}")
+        entries.update(data)
+    for phrase, syllables in entries.items():
+        chinese2.psg.dt.add_word(phrase, tag="nz")
+        pp_dict[phrase] = syllables
+
+
 def check_dictionary_caches(text_dir: Path) -> None:
     executable_ops = {
         "GLOBAL", "STACK_GLOBAL", "REDUCE", "EXT1", "EXT2", "EXT4", "BUILD",
@@ -50,6 +77,7 @@ class ChatOpsVoice:
     @torch.inference_mode()
     def __init__(self, runtime: Path):
         check_dictionary_caches(runtime / "engine" / "text")
+        load_pronunciations(runtime)
         self.device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         role = runtime / "tune_trained_model" / "silver_wolf"
         base = runtime / "pretrained_models"
